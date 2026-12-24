@@ -323,7 +323,14 @@ export default function DigitalAssetStore() {
       setInitializing(true)
       setError(null)
       console.log('[DigitalAssetStore] Initializing store — calling /api/create-payment-links')
-      const response = await fetch('/api/create-payment-links', { method: 'POST' })
+      // Admin-only route: send the signed-in user's access token
+      const { data: sessionData } = await supabase.auth.getSession()
+      const accessToken = sessionData.session?.access_token
+      if (!accessToken) throw new Error('Please sign in again to set up the store')
+      const response = await fetch('/api/create-payment-links', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })
       const data = await response.json()
       if (!response.ok) {
         throw new Error(`API error: ${response.status} — ${data.error || data.details || 'Unknown'}`)
