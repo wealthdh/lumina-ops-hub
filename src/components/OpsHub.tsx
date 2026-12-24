@@ -1,12 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { RefreshCw, Zap, Activity, DollarSign } from 'lucide-react'
+import { Zap, DollarSign } from 'lucide-react'
 import DailyBriefing from './DailyBriefing'
 import JobCard from './JobCard'
 import TwinEngine from './TwinEngine'
 import FunnelAgent from './FunnelAgent'
 import TaxOptimizer from './TaxOptimizer'
-import EdgeHarmonizer from './EdgeHarmonizer'
 import SynergyBrain from './SynergyBrain'
 import ContentSwarm from './ContentSwarm'
 import GrowthDashboard from './GrowthDashboard'
@@ -22,43 +21,19 @@ import GoalTracker from './GoalTracker'
 import WithdrawalHistory from './WithdrawalHistory'
 // ââ Real data hooks âââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 import { useJobs, useJobStats } from '../hooks/useJobs'
-import { useMT5Account, useMT5Trades } from '../hooks/useMT5'
 import { useTodayBriefing, usePolyMarkets } from '../hooks/useSupabaseData'
 import { useCryptoPrices, formatCryptoPrice } from '../hooks/useCryptoPrices'
-import type { MT5Account, MT5Trade, Job } from '../lib/types'
+import type { Job } from '../lib/types'
 import clsx from 'clsx'
 
 interface OpsHubProps {
   activeTab: string
 }
 
-// Zero-balance account used as placeholder before MT5 bridge responds
-const EMPTY_ACCOUNT: MT5Account = {
-  accountId: '0',
-  equity: 0,
-  balance: 0,
-  margin: 0,
-  freeMargin: 0,
-  marginLevel: 0,
-  profit: 0,
-  openTrades: [],
-  dayPnl: 0,
-  weekPnl: 0,
-  monthPnl: 0,
-}
-
-// ââ Ticker bar â live MT5 trades + live CoinGecko prices + live Polymarket âââ
+// ââ Ticker bar â live CoinGecko prices + live Polymarket âââ
 function TickerBar() {
-  const { data: account } = useMT5Account()
   const { data: prices }  = useCryptoPrices()
   const { data: polyMarkets = [] } = usePolyMarkets()
-
-  const mt5Ticks = (account?.openTrades ?? []).map((t) => ({
-    s: t.symbol,
-    p: t.currentPrice.toFixed(t.symbol.includes('JPY') ? 2 : t.symbol.includes('XAU') ? 1 : 4),
-    c: `${t.profit >= 0 ? '+' : ''}$${t.profit.toFixed(0)}`,
-    pos: t.profit >= 0,
-  }))
 
   const cryptoTicks = prices ? [
     { s: 'BNB',  p: formatCryptoPrice(prices.BNB.usd),  c: `${prices.BNB.usd_24h_change >= 0 ? '+' : ''}${prices.BNB.usd_24h_change.toFixed(1)}%`,  pos: prices.BNB.usd_24h_change >= 0 },
@@ -79,7 +54,7 @@ function TickerBar() {
     }
   })
 
-  const ticks = [...mt5Ticks, ...cryptoTicks, ...polyTicks]
+  const ticks = [...cryptoTicks, ...polyTicks]
 
   return (
     <div className="overflow-hidden border-b border-lumina-border bg-lumina-surface py-1.5 px-4">
@@ -112,15 +87,12 @@ function StatCard({ label, value, sub, color = 'text-lumina-pulse', pulse = fals
 // ââ Main dashboard ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
 function Dashboard() {
   const { data: jobs = [],   isLoading: jobsLoading } = useJobs()
-  const { data: account,     isLoading: acctLoading } = useMT5Account()
   const { data: briefing,    isLoading: briefLoading } = useTodayBriefing()
 
-  const acc   = account ?? EMPTY_ACCOUNT
   const pnl   = briefing?.pnlSummary ?? { mt5: 0, polymarket: 0, total: 0 }
   const stats = useJobStats(jobs)
 
   const [lastRefresh, setLastRefresh] = useState(new Date())
-  const [rotating,   setRotating]    = useState(false)
 
   // ââ Cash Out modal state ââââââââââââââââââââââââââââââââââââââââââââââââââ
   // null = closed, Job = single-job modal, 'all' = global cash-out
@@ -129,10 +101,8 @@ function Dashboard() {
   const qc = useQueryClient()
 
   const refresh = useCallback(() => {
-    setRotating(true)
     setLastRefresh(new Date())
     void qc.invalidateQueries()
-    setTimeout(() => setRotating(false), 800)
   }, [qc])
 
   useEffect(() => {
@@ -140,7 +110,7 @@ function Dashboard() {
     return () => clearInterval(id)
   }, [refresh])
 
-  const loading = jobsLoading || acctLoading || briefLoading
+  const loading = jobsLoading || briefLoading
   // Daily earnings from active jobs â this is what's actually available to cash out today
   const totalAvailable = stats.activeDailyTotal
 
@@ -166,11 +136,11 @@ function Dashboard() {
       </div>
 
       {/* Top stats + global Cash Out button */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatCard
           label="Today's PnL"
           value={pnl.total !== 0 ? `${pnl.total >= 0 ? '+' : ''}$${pnl.total.toLocaleString()}` : 'â'}
-          sub="MT5 + Polymarket"
+          sub="From daily briefing"
           color="text-lumina-success"
           pulse
         />
@@ -179,12 +149,6 @@ function Dashboard() {
           value={stats.totalMonthly > 0 ? `$${(stats.totalMonthly / 1000).toFixed(1)}k` : 'â'}
           sub={stats.totalProjected > 0 ? `Proj: $${(stats.totalProjected / 1000).toFixed(1)}k` : undefined}
           color="text-lumina-pulse"
-        />
-        <StatCard
-          label="MT5 Equity"
-          value={acc.equity > 0 ? `$${acc.equity.toLocaleString()}` : 'â'}
-          sub={acc.equity > 0 ? `${acc.dayPnl >= 0 ? '+' : ''}$${acc.dayPnl.toLocaleString()} today` : 'Bridge connectingâ¦'}
-          color="text-lumina-gold"
         />
         {/* Global Cash Out card */}
         <div className="card-glow flex flex-col gap-2">
@@ -206,9 +170,6 @@ function Dashboard() {
           )}
         </div>
       </div>
-
-      {/* Live MT5 positions */}
-      <LiveTradesTable acc={acc} onRefresh={refresh} rotating={rotating} />
 
       {/* Job Cards */}
       <div>
@@ -260,22 +221,6 @@ function Dashboard() {
         <WithdrawalHistory />
       </div>
 
-      {/* Account footer */}
-      {acc.equity > 0 && (
-        <div className="card flex items-center justify-between text-xs font-mono">
-          <div className="flex gap-6">
-            <span className="text-lumina-dim">Balance <span className="text-lumina-text">${acc.balance.toLocaleString()}</span></span>
-            <span className="text-lumina-dim">Equity <span className="text-lumina-text">${acc.equity.toLocaleString()}</span></span>
-            <span className="text-lumina-dim">Margin Lvl <span className="text-lumina-success">{acc.marginLevel.toFixed(0)}%</span></span>
-            <span className="text-lumina-dim">Month P&L <span className="text-lumina-pulse">+${acc.monthPnl.toLocaleString()}</span></span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <div className="pulse-dot" />
-            <span className="text-lumina-dim">MT5 Live - Acc #{acc.accountId}</span>
-          </div>
-        </div>
-      )}
-
       {/* ââ Cash Out Modal (portal) ââ */}
       {cashOutTarget !== null && (
         <CashOutModal
@@ -283,80 +228,6 @@ function Dashboard() {
           jobs={cashOutTarget === 'all' ? jobs : undefined}
           onClose={() => setCashOutTarget(null)}
         />
-      )}
-    </div>
-  )
-}
-
-// ââ Live trades table âââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-function LiveTradesTable({ acc, onRefresh, rotating }: {
-  acc: MT5Account; onRefresh: () => void; rotating: boolean
-}) {
-  const { data: liveTrades } = useMT5Trades()
-  const trades: MT5Trade[] = liveTrades ?? acc.openTrades
-
-  return (
-    <div className="card-glow">
-      <div className="flex items-center justify-between mb-3">
-        <div className="section-header mb-0">
-          <Activity size={14} />
-          Live MT5 Positions ({trades.length})
-        </div>
-        <button onClick={onRefresh} className="text-lumina-dim hover:text-lumina-pulse transition-colors">
-          <RefreshCw size={13} className={rotating ? 'animate-spin' : ''} />
-        </button>
-      </div>
-      {trades.length === 0 ? (
-        <div className="text-center text-lumina-dim py-6 text-sm">No open positions right now</div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs font-mono">
-            <thead>
-              <tr className="text-lumina-dim">
-                <th className="text-left py-1 pr-4">Symbol</th>
-                <th className="text-left py-1 pr-4">Type</th>
-                <th className="text-right py-1 pr-4">Vol</th>
-                <th className="text-right py-1 pr-4">Open</th>
-                <th className="text-right py-1 pr-4">Current</th>
-                <th className="text-right py-1 pr-4">SL / TP</th>
-                <th className="text-right py-1">P&L</th>
-              </tr>
-            </thead>
-            <tbody>
-              {trades.map((t) => {
-                const isJpy = t.symbol.includes('JPY')
-                const isXau = t.symbol.includes('XAU')
-                const dp    = isJpy ? 2 : isXau ? 1 : 4
-                return (
-                  <tr key={t.ticket} className="border-t border-lumina-border/40 hover:bg-lumina-bg/40 transition-colors">
-                    <td className="py-1.5 pr-4 text-lumina-text font-semibold">{t.symbol}</td>
-                    <td className={clsx('py-1.5 pr-4 uppercase font-semibold', t.type === 'buy' ? 'text-lumina-success' : 'text-lumina-danger')}>
-                      {t.type}
-                    </td>
-                    <td className="py-1.5 pr-4 text-right text-lumina-dim">{t.volume}</td>
-                    <td className="py-1.5 pr-4 text-right text-lumina-dim">{t.openPrice.toFixed(dp)}</td>
-                    <td className="py-1.5 pr-4 text-right text-lumina-text">{t.currentPrice.toFixed(dp)}</td>
-                    <td className="py-1.5 pr-4 text-right text-lumina-muted text-[10px]">
-                      {t.sl.toFixed(dp)} / {t.tp.toFixed(dp)}
-                    </td>
-                    <td className={clsx('py-1.5 text-right font-semibold', t.profit >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>
-                      {t.profit >= 0 ? '+' : ''}${t.profit.toFixed(2)}
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="border-t border-lumina-border">
-                <td colSpan={6} className="pt-2 text-lumina-dim">Total Float P&L</td>
-                <td className={clsx('pt-2 text-right font-bold', trades.reduce((s, t) => s + t.profit, 0) >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>
-                  {trades.reduce((s, t) => s + t.profit, 0) >= 0 ? '+' : ''}
-                  ${trades.reduce((s, t) => s + t.profit, 0).toFixed(2)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
       )}
     </div>
   )
@@ -373,7 +244,6 @@ export default function OpsHub({ activeTab }: OpsHubProps) {
         {activeTab === 'funnel'           && <FunnelAgent />}
         {activeTab === 'digital-assets'   && <DigitalAssetStore />}
         {activeTab === 'twin-engine'      && <TwinEngine />}
-        {activeTab === 'edge-harmonizer'  && <EdgeHarmonizer />}
         {activeTab === 'poly-script'      && <PolymarketScriptTrader />}
         {activeTab === 'synergy'          && <SynergyBrain />}
         {activeTab === 'montecarlo'       && <MonteCarloSimulator />}

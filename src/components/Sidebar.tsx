@@ -1,12 +1,11 @@
 import {
-  LayoutDashboard, Zap, Users, Shield, GitBranch,
+  LayoutDashboard, Users, Shield, GitBranch,
   Video, TrendingUp, DollarSign, ChevronLeft, ChevronRight,
   Activity, Cpu, History, Sun, Moon, Bell,
   Megaphone, Bot, BrainCircuit, GraduationCap, Landmark, BarChart2,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useNotificationPermission } from '../hooks/useNotifications'
-import { useMT5Account } from '../hooks/useMT5'
 import { useJobs } from '../hooks/useJobs'
 
 interface SidebarProps {
@@ -19,13 +18,9 @@ interface SidebarProps {
 }
 
 function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
-  const { data: account } = useMT5Account()
   const { data: jobs = [] } = useJobs()
-
-  const isConnected = !!account
-  const openTrades = account?.openTrades?.length ?? 0
-  const dailyPnl = account?.dayPnl ?? 0
   const activeJobs = jobs.filter(j => j.status === 'active' || j.status === 'scaling').length
+  const isActive = activeJobs > 0
 
   return (
     <div className="border-t border-lumina-border px-2 py-3">
@@ -33,7 +28,7 @@ function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
         <div className="flex justify-center">
           <div className={clsx(
             'w-2.5 h-2.5 rounded-full',
-            isConnected ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
+            isActive ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
           )} />
         </div>
       ) : (
@@ -41,20 +36,11 @@ function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
           <div className="flex items-center gap-2">
             <div className={clsx(
               'w-2 h-2 rounded-full flex-shrink-0',
-              isConnected ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
+              isActive ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
             )} />
             <span className="text-lumina-text font-semibold">Lumina Alpha</span>
           </div>
-          {isConnected && (
-            <>
-              <div className="text-lumina-dim">Monitoring {openTrades} EA{openTrades !== 1 ? 's' : ''}</div>
-              <div className={dailyPnl >= 0 ? 'text-lumina-success' : 'text-lumina-warning'}>
-                {dailyPnl >= 0 ? '+' : ''}${Math.abs(dailyPnl).toFixed(0)} today
-              </div>
-              <div className="text-lumina-dim">{activeJobs} jobs active</div>
-              <div className="text-lumina-pulse font-semibold">Auto-pilot: ON</div>
-            </>
-          )}
+          <div className="text-lumina-dim">{activeJobs} jobs active</div>
         </div>
       )}
     </div>
@@ -63,8 +49,7 @@ function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
 
 const NAV_ITEMS = [
   { id: 'dashboard',      label: 'Ops Hub',            icon: LayoutDashboard },
-  { id: 'twin-engine',    label: 'Twin-Engine',         icon: Activity },
-  { id: 'edge-harmonizer',label: 'Edge Harmonizer',     icon: Zap },
+  { id: 'twin-engine',    label: 'Polymarket Markets',  icon: Activity },
   { id: 'funnel',         label: 'Lead-to-Cash Funnel', icon: Users },
   { id: 'digital-assets',  label: 'Digital Asset Store', icon: Shield },
   { id: 'synergy',        label: 'Synergy Brain',       icon: GitBranch },
@@ -168,11 +153,7 @@ export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, i
       {/* Version tag */}
       {!collapsed && (
         <div className="px-4 py-3 border-t border-lumina-border">
-          <div className="text-lumina-dim text-xs font-mono">v2.0 - LuminaPulse MT5</div>
-          <div className="flex items-center gap-1.5 mt-1">
-            <div className="pulse-dot" />
-            <span className="text-lumina-success text-xs">Bridge Connected</span>
-          </div>
+          <div className="text-lumina-dim text-xs font-mono">v2.1</div>
           <div className="flex items-center gap-1.5 mt-1">
             <div className="w-1.5 h-1.5 rounded-full bg-lumina-pulse animate-pulse" />
             <span className="text-lumina-pulse text-[10px] font-semibold">24/7 AUTO - ALL JOBS LIVE</span>

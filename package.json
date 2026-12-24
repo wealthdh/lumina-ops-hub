@@ -12,24 +12,18 @@
     "pipeline:once": "node scripts/ugc-pipeline-runner.mjs --once",
     "pipeline:fast": "POLL_INTERVAL_MIN=2 node scripts/ugc-pipeline-runner.mjs",
     "pipeline:burst": "CREATIVES_PER_CYCLE=10 POLL_INTERVAL_MIN=1 node scripts/ugc-pipeline-runner.mjs",
-    "test:security": "node --test tests/admin-auth.test.mjs tests/create-payment-links.test.mjs tests/cron-auth.test.mjs tests/scheduled-jobs.test.mjs tests/repo-hygiene.test.mjs tests/process-queue-claim.test.mjs tests/route-auth.test.mjs"
+    "test:security": "node --test tests/admin-auth.test.mjs tests/create-payment-links.test.mjs tests/cron-auth.test.mjs tests/scheduled-jobs.test.mjs tests/repo-hygiene.test.mjs tests/process-queue-claim.test.mjs tests/route-auth.test.mjs tests/no-placeholder.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.39.0",
     "@tanstack/react-query": "^5.17.0",
-    "framer-motion": "^11.0.0",
+    "clsx": "^2.1.0",
     "lucide-react": "^0.363.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.21.0",
     "recharts": "^2.10.0",
-    "zustand": "^4.5.0",
-    "@stripe/stripe-js": "^3.0.0",
     "stripe": "^14.0.0",
-    "clsx": "^2.1.0",
-    "date-fns": "^3.3.0",
-    "axios": "^1.6.0",
-    "socket.io-client": "^4.7.0"
+    "zustand": "^4.5.0"
   },
   "devDependencies": {
     "@types/react": "^18.2.0",

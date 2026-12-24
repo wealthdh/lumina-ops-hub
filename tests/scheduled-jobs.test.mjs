@@ -4,7 +4,7 @@ import { register } from 'node:module';
 
 register('./stub-loader.mjs', import.meta.url);
 
-const ROUTES = ['mt5-sync', 'process-queue', 'revenue-sync'];
+const ROUTES = ['process-queue', 'revenue-sync'];
 const handlers = {};
 before(async () => {
   Object.assign(process.env, { SUPABASE_URL: 'https://stub.invalid', SUPABASE_SERVICE_KEY: 'stub',

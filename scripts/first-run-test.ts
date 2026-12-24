@@ -3,7 +3,7 @@
  * Lumina Ops Hub — First-Run Verification Script
  * Run: npm run test:first-run
  *
- * Checks: Supabase connection, MT5 bridge, schema, RLS, demo mode
+ * Checks: Supabase connection, schema, RLS, demo mode
  */
 
 import { createClient } from '@supabase/supabase-js'
@@ -30,8 +30,6 @@ const env = loadEnv()
 
 const SUPABASE_URL = env['VITE_SUPABASE_URL'] ?? ''
 const SUPABASE_KEY = env['VITE_SUPABASE_ANON_KEY'] ?? ''
-const MT5_URL      = env['VITE_MT5_BRIDGE_URL'] ?? 'http://localhost:8080'
-const MT5_KEY      = env['VITE_MT5_API_KEY'] ?? ''
 
 const DEMO = !SUPABASE_URL || SUPABASE_URL.includes('YOUR_PROJECT')
 
@@ -66,7 +64,6 @@ async function testEnvVars() {
   console.log(b('\n── Environment Variables ──'))
   SUPABASE_URL ? pass('.env VITE_SUPABASE_URL', SUPABASE_URL.substring(0, 40) + '...') : fail('.env VITE_SUPABASE_URL', 'not set')
   SUPABASE_KEY ? pass('.env VITE_SUPABASE_ANON_KEY', 'set ✓') : fail('.env VITE_SUPABASE_ANON_KEY', 'not set')
-  MT5_KEY      ? pass('.env VITE_MT5_API_KEY', 'set ✓')       : warn('.env VITE_MT5_API_KEY', 'not set — MT5 bridge will use demo mode')
   env['VITE_STRIPE_PUBLISHABLE_KEY'] ? pass('Stripe key', 'set') : warn('Stripe key', 'not set — invoice features disabled')
   env['ANTHROPIC_API_KEY']           ? pass('Anthropic key', 'set') : warn('Anthropic key', 'not set — AI briefing uses static text')
 }
@@ -127,42 +124,6 @@ async function testSupabase() {
   }
 }
 
-async function testMT5Bridge() {
-  console.log(b('\n── MT5 Bridge (LuminaPulse) ──'))
-
-  if (!MT5_KEY || MT5_KEY === 'your_luminapulse_api_key') {
-    warn('MT5 Bridge', 'API key not set — using mock data')
-    return
-  }
-
-  try {
-    const controller = new AbortController()
-    const timeout = setTimeout(() => controller.abort(), 5000)
-
-    const res = await fetch(`${MT5_URL}/account`, {
-      headers: { 'X-LP-Api-Key': MT5_KEY },
-      signal: controller.signal,
-    })
-    clearTimeout(timeout)
-
-    if (res.ok) {
-      const data = await res.json()
-      pass('MT5 Bridge reachable', `Balance: $${data.balance?.toLocaleString() ?? 'N/A'}`)
-      pass('MT5 /account endpoint', 'OK')
-    } else {
-      fail('MT5 Bridge', `HTTP ${res.status} — check API key and bridge URL`)
-    }
-  } catch (err) {
-    if (String(err).includes('abort')) {
-      fail('MT5 Bridge', `Timeout — is LuminaPulse running at ${MT5_URL}?`)
-    } else if (String(err).includes('fetch failed') || String(err).includes('ECONNREFUSED')) {
-      fail('MT5 Bridge', `Cannot connect to ${MT5_URL} — start the MT5 bridge first`)
-    } else {
-      fail('MT5 Bridge', String(err))
-    }
-  }
-}
-
 async function testPolymarket() {
   console.log(b('\n── Polymarket API ──'))
   try {
@@ -198,7 +159,7 @@ async function showSummary() {
 
     if (DEMO) {
       console.log(y('   Running in DEMO MODE (mock data). To go live:'))
-      console.log('   1. Fill in .env with your Supabase + MT5 keys')
+      console.log('   1. Fill in .env with your Supabase keys')
       console.log('   2. Run supabase/schema.sql + rls_policies.sql')
       console.log('   3. Restart: npm run dev\n')
     }
@@ -217,7 +178,6 @@ async function main() {
   await testNodeVersion()
   await testEnvVars()
   await testSupabase()
-  await testMT5Bridge()
   await testPolymarket()
   await showSummary()
 }

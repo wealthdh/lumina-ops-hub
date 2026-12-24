@@ -21,8 +21,6 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 
 export const db = {
   jobs:           () => supabase.from('ops_jobs'),
-  trades:         () => supabase.from('mt5_trades'),
-  account:        () => supabase.from('mt5_accounts'),
   tasks:          () => supabase.from('auto_tasks'),
   polyPositions:  () => supabase.from('poly_positions'),
   polyMarkets:    () => supabase.from('poly_markets'),
@@ -40,21 +38,6 @@ export const db = {
 // ─── Realtime subscriptions ───────────────────────────────────────────────────
 
 const uid = () => `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-
-export function subscribeMT5Account(
-  accountId: string,
-  onUpdate: (payload: unknown) => void,
-) {
-  return supabase
-    .channel(`mt5_account_${accountId}_${uid()}`)
-    .on('postgres_changes', {
-      event: '*',
-      schema: 'public',
-      table: 'mt5_accounts',
-      filter: `account_id=eq.${accountId}`,
-    }, onUpdate)
-    .subscribe()
-}
 
 export function subscribeJobs(onUpdate: (payload: unknown) => void) {
   return supabase

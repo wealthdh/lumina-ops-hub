@@ -41,33 +41,6 @@ export interface AutoTask {
   estimatedMinutes?: number
 }
 
-export interface MT5Trade {
-  ticket: number
-  symbol: string
-  type: 'buy' | 'sell'
-  volume: number
-  openPrice: number
-  currentPrice: number
-  profit: number
-  openTime: string
-  sl: number
-  tp: number
-}
-
-export interface MT5Account {
-  accountId: string | number
-  balance: number
-  equity: number
-  margin?: number
-  freeMargin?: number
-  marginLevel: number
-  profit?: number
-  openTrades: MT5Trade[]
-  dayPnl: number
-  weekPnl?: number
-  monthPnl: number
-}
-
 export interface PolymarketMarket {
   id: string
   question: string

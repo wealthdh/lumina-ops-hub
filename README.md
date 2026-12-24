@@ -1,6 +1,6 @@
 # Lumina Ops Hub
 
-AI-powered operations dashboard for LuminaPulse MT5.
+AI-powered operations dashboard.
 
 React + Vite + TypeScript + Tailwind CSS + Supabase
 

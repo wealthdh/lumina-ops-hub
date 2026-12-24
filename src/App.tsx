@@ -10,7 +10,6 @@ type Tab =
   | 'twin-engine'
   | 'funnel'
   | 'digital-assets'
-  | 'edge-harmonizer'
   | 'synergy'
   | 'content'
   | 'montecarlo'

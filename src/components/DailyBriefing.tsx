@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react'
 import { Volume2, VolumeX, Mic, AlertTriangle, TrendingUp, CheckCircle, Info, Loader } from 'lucide-react'
 import { useTodayBriefing } from '../hooks/useSupabaseData'
 import { useJobs } from '../hooks/useJobs'
-import { useMT5Account } from '../hooks/useMT5'
 import type { BriefingAlert, DailyBriefing } from '../lib/types'
 import clsx from 'clsx'
 
@@ -31,7 +30,6 @@ export default function DailyBriefing() {
   // ── LIVE from daily_briefings Supabase table ────────────────────────────
   const { data: briefingRow, isLoading: briefingLoading } = useTodayBriefing()
   const { data: jobs = [] }    = useJobs()
-  const { data: mt5 }          = useMT5Account()
   const [playing,   setPlaying]   = useState(false)
   const [dismissed, setDismissed] = useState(false)
 
@@ -44,9 +42,8 @@ export default function DailyBriefing() {
     const totalMonthly = jobs.reduce((s, j) => s + j.monthlyProfit, 0)
     const topJob       = [...jobs].sort((a, b) => b.dailyProfit - a.dailyProfit)[0]
     const riskJobs     = jobs.filter(j => j.riskScore > 70)
-    const mt5Pnl       = mt5?.dayPnl ?? 0
     const polyPnl      = 0  // no live poly pnl without position data
-    const total        = totalDaily + mt5Pnl
+    const total        = totalDaily
 
     const alerts: BriefingAlert[] = []
 
@@ -64,19 +61,6 @@ export default function DailyBriefing() {
         urgency: 'low',
       })
     }
-    if (mt5Pnl > 50) {
-      alerts.push({
-        type: 'opportunity',
-        message: `MT5 LuminaPulse EA is up $${mt5Pnl.toFixed(0)} today. Kelly sizing running optimally.`,
-        urgency: 'low',
-      })
-    } else if (mt5Pnl < -100) {
-      alerts.push({
-        type: 'risk',
-        message: `MT5 drawdown of $${Math.abs(mt5Pnl).toFixed(0)} today. Monitor open positions and drawdown limits.`,
-        urgency: 'high',
-      })
-    }
     alerts.push({
       type: 'action',
       message: `Run the Money Flow Optimizer tonight to rebalance your ${jobs.length} active income streams.`,
@@ -87,10 +71,10 @@ export default function DailyBriefing() {
       `Review ${activeJobs.length} active jobs — projected monthly: $${totalMonthly.toLocaleString()}`,
       topJob ? `Scale ${topJob.name} — highest ROI at ${topJob.roi.toFixed(0)}%` : 'Review job portfolio',
       'Execute nightly PuLP allocation rebalance',
-      'Check Polymarket edge signals for MT5 correlation plays',
+      'Review Polymarket market movers',
     ]
 
-    const summary = `Good morning. You have ${activeJobs.length} of ${jobs.length} income streams active today, generating a combined $${totalDaily.toFixed(0)} in daily revenue. Your MT5 LuminaPulse account is ${mt5Pnl >= 0 ? 'up' : 'down'} $${Math.abs(mt5Pnl).toFixed(0)} on the session. Projected monthly income across all streams: $${totalMonthly.toLocaleString()}. ${riskJobs.length > 0 ? `Watch: ${riskJobs.map(j => j.name).join(', ')} showing elevated risk.` : 'All risk scores within normal range.'} Your highest-performing asset is ${topJob?.name ?? 'not yet determined'}.`
+    const summary = `Good morning. You have ${activeJobs.length} of ${jobs.length} income streams active today, generating a combined $${totalDaily.toFixed(0)} in daily revenue. Projected monthly income across all streams: $${totalMonthly.toLocaleString()}. ${riskJobs.length > 0 ? `Watch: ${riskJobs.map(j => j.name).join(', ')} showing elevated risk.` : 'All risk scores within normal range.'} Your highest-performing asset is ${topJob?.name ?? 'not yet determined'}.`
 
     return {
       id:            'auto-generated',
@@ -99,12 +83,12 @@ export default function DailyBriefing() {
       topPriorities,
       alerts,
       pnlSummary: {
-        mt5:        mt5Pnl,
+        mt5:        0,
         polymarket: polyPnl,
         total,
       },
     }
-  }, [jobs, mt5])
+  }, [jobs])
 
   const briefing = briefingRow ?? autoBriefing
 
@@ -171,15 +155,8 @@ export default function DailyBriefing() {
         </div>
       </div>
 
-      {/* PnL bar — LIVE numbers from daily_briefings.pnl_mt5 / pnl_poly / pnl_total */}
+      {/* PnL bar — LIVE numbers from daily_briefings.pnl_poly / pnl_total */}
       <div className="flex gap-4 mb-4 p-3 bg-lumina-bg/60 rounded-lg">
-        <div className="text-center">
-          <div className="text-lumina-dim text-xs mb-0.5">MT5 Today</div>
-          <div className={clsx('font-mono font-bold text-sm', pnl.mt5 >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>
-            {pnl.mt5 >= 0 ? '+' : ''}${pnl.mt5.toLocaleString()}
-          </div>
-        </div>
-        <div className="w-px bg-lumina-border" />
         <div className="text-center">
           <div className="text-lumina-dim text-xs mb-0.5">Polymarket</div>
           <div className={clsx('font-mono font-bold text-sm', pnl.polymarket >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>

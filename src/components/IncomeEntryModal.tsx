@@ -3,7 +3,7 @@
  *
  * This is how you manually record actual earnings:
  * client payment received, consulting fee, affiliate commission, etc.
- * Stripe + MT5 income is logged automatically via webhooks/bridge.
+ * Stripe income is logged automatically via webhooks.
  */
 import { useState, useEffect, useCallback } from 'react'
 import { X, DollarSign, Check, Loader, PlusCircle } from 'lucide-react'
@@ -23,7 +23,6 @@ const SOURCE_OPTIONS: { value: IncomeSource; label: string; hint: string }[] = [
   { value: 'affiliate',   label: 'Affiliate',     hint: 'Referral or affiliate commission'    },
   { value: 'crypto',      label: 'Crypto',        hint: 'BNB / ETH / USDT payment received'  },
   { value: 'polymarket',  label: 'Polymarket',    hint: 'Prediction market winnings'          },
-  { value: 'mt5',         label: 'MT5 Trade',     hint: 'Closed trade profit from MT5'        },
 ]
 
 export default function IncomeEntryModal({ job, onClose }: IncomeEntryModalProps) {

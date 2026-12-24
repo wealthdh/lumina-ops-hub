@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 register('./stub-loader.mjs', import.meta.url);
 
 const ADMIN_ID = '00000000-0000-0000-0000-00000000a0a0';
-let kling, distribute, mt5, requireAdminEdge;
+let kling, distribute;
 before(async () => {
   Object.assign(process.env, {
     SUPABASE_URL: 'https://stub.invalid', SUPABASE_SERVICE_KEY: 'stub', SUPABASE_ANON_KEY: 'stub-anon',
@@ -17,8 +17,6 @@ before(async () => {
   globalThis.__users = { 'tok-admin': { id: ADMIN_ID }, 'tok-user': { id: 'someone-else' } };
   kling = (await import('../api/kling.js')).default;
   distribute = (await import('../api/distribute.js')).default;
-  mt5 = (await import('../api/mt5.js')).default;
-  ({ requireAdminEdge } = await import('../api/_lib/edge-admin.js'));
 });
 
 function call(handler, method, { headers = {}, query = {}, body = {} } = {}) {
@@ -61,27 +59,23 @@ test('distribute: the scheduler secret passes the auth check', async () => {
   assert.notEqual(r.status, 401); assert.notEqual(r.status, 403);
 });
 
-const edgeReq = (auth) => new Request('https://x.test/api/mt5/order', { method: 'POST', headers: auth ? { authorization: auth } : {} });
-const fakeFetch = async (_u, opts) => {
-  const tok = opts.headers.Authorization.replace('Bearer ', '');
-  const u = globalThis.__users[tok];
-  return { ok: !!u, json: async () => u };
-};
-test('mt5 proxy: no sign-in -> 401, no CORS header', async () => {
-  const r = await mt5(edgeReq());
-  assert.equal(r.status, 401);
-  assert.equal(r.headers.get('access-control-allow-origin'), null);
-});
-test('edge admin check: non-admin 403, admin ok, unconfigured fails closed', async () => {
-  assert.equal((await requireAdminEdge(edgeReq('Bearer tok-user'), process.env, fakeFetch)).status, 403);
-  assert.equal((await requireAdminEdge(edgeReq('Bearer tok-admin'), process.env, fakeFetch)).ok, true);
-  assert.equal((await requireAdminEdge(edgeReq('Bearer bad'), process.env, fakeFetch)).status, 401);
-  assert.equal((await requireAdminEdge(edgeReq('Bearer tok-admin'), { SUPABASE_URL: 'x' }, fakeFetch)).status, 403);
-});
-test('dashboard no longer ships an MT5 key and sends the sign-in token', () => {
-  for (const f of ['src/lib/mt5Bridge.ts', 'src/lib/ugcApi.ts', 'src/lib/distributeApi.ts']) {
+test('dashboard sends the sign-in token to the video and posting routes', () => {
+  for (const f of ['src/lib/ugcApi.ts', 'src/lib/distributeApi.ts']) {
     const s = readFileSync(f, 'utf8');
     assert.doesNotMatch(s, /VITE_MT5_API_KEY/); assert.match(s, /authHeaders\(\)/, f);
   }
   assert.match(readFileSync('api/process-queue.js', 'utf8'), /Authorization: `Bearer \$\{process\.env\.CRON_SECRET\}`/);
+});
+
+test('kling config check: admin only, reports keys without calling Kling', async () => {
+  assert.equal((await call(kling, 'GET', { query: { action: 'config' } })).status, 401);
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (...a) => { calls.push(a[0]); throw new Error('network not allowed'); };
+  try {
+    const r = await call(kling, 'GET', { query: { action: 'config' }, headers: { authorization: 'Bearer tok-admin' } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body, { configured: true, check: 'keys_present', generationTested: false });
+    assert.equal(calls.length, 0, 'no outbound request');
+  } finally { globalThis.fetch = realFetch; }
 });
