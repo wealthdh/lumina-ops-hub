@@ -1,0 +1,54 @@
+# Runs the Ops Hub scheduled jobs more often than Vercel's free plan allows (Vercel Hobby
+# only permits once-daily crons, which vercel.json keeps as a fallback).
+#
+# Setup (repository Settings > Secrets and variables > Actions):
+#   secret   CRON_SECRET    same value as the CRON_SECRET env var in Vercel
+#   variable OPS_HUB_URL    optional, defaults to https://lumina-ops-hub.vercel.app
+# Note: GitHub may delay scheduled runs by several minutes, and pauses schedules in
+# repositories with no activity for 60 days.
+name: Scheduled jobs
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # all three jobs every 15 min
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_URL: ${{ vars.OPS_HUB_URL || 'https://lumina-ops-hub.vercel.app' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Check secret is configured
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "::error::CRON_SECRET secret is not set"; exit 1; fi
+      - name: Call jobs
+        run: |
+          set -u
+          # Only the route and HTTP status are logged. Response bodies are discarded so no
+          # operational data ever appears in the public Actions logs.
+          # $1 = route, $2 = client timeout in seconds (just above the route's Vercel maxDuration),
+          # so all three calls always finish inside the job's 10-minute limit.
+          call() {
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$2" \
+              -H "Authorization: Bearer ${CRON_SECRET}" "${BASE_URL}$1" 2>/dev/null) || code=000
+            echo "$1 -> HTTP $code"
+            [ "$code" -ge 200 ] && [ "$code" -lt 400 ] || failed=1
+          }
+          failed=0
+          call /api/mt5-sync 70
+          call /api/process-queue 310
+          # revenue-sync runs on every run, not only at the top of the hour, so a late or
+          # skipped scheduled run never skips it. It re-reads the last 24 hours of Stripe
+          # charges and skips ones already recorded, so repeated runs are safe.
+          call /api/revenue-sync 70
+          exit $failed

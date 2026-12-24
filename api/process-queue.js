@@ -12,6 +12,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js'
+import { checkCronAuth } from './_lib/cron-auth.js'
 
 const log = (level, msg, data) => {
   const ts = new Date().toISOString()
@@ -32,10 +33,11 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 30_000) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS')
   if (req.method === 'OPTIONS') return res.status(200).end()
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' })
+
+  const cronAuth = checkCronAuth(req)
+  if (!cronAuth.ok) return res.status(cronAuth.status).json({ error: cronAuth.error })
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseKey = process.env.SUPABASE_SERVICE_KEY
@@ -54,7 +56,7 @@ export default async function handler(req, res) {
     .from('auto_runner_config')
     .select('kill_switch_active, daily_generation_goal')
     .limit(1)
-    .single()
+    .maybeSingle()
 
   if (config?.kill_switch_active) {
     log('warn', 'Kill switch active — skipping queue processing')
@@ -85,7 +87,7 @@ export default async function handler(req, res) {
     .eq('status', 'queued')
     .order('created_at', { ascending: true })
     .limit(1)
-    .single()
+    .maybeSingle()
 
   if (fetchErr || !queued) {
     if (fetchErr) log('warn', `Queued fetch error: ${fetchErr.message}`, { code: fetchErr.code })
@@ -96,11 +98,19 @@ export default async function handler(req, res) {
   log('info', `Processing creative ${queued.id}`, { title: queued.title })
 
   // ── 4. Mark as processing (testing) ─────────────────────────────────────
-  await supabase
+  // Atomic claim: only the run whose update actually changes the row from 'queued' goes on.
+  // A second run that picked the same creative gets no row back and stops, so a creative is
+  // never generated or posted twice even if two scheduler runs overlap.
+  const { data: claimed, error: claimErr } = await supabase
     .from('ugc_creatives')
     .update({ status: 'testing' })
     .eq('id', queued.id)
-    .eq('status', 'queued') // optimistic lock
+    .eq('status', 'queued')
+    .select('id')
+  if (claimErr || !claimed || claimed.length === 0) {
+    log('info', `Creative ${queued.id} already claimed by another run — skipping`)
+    return res.status(200).json({ skipped: true, reason: 'already_claimed' })
+  }
 
   // ── 5. Generate video via Kling (or use placeholder in dev/no-key mode) ──
   let videoUrl = null
@@ -219,7 +229,8 @@ export default async function handler(req, res) {
 
   // ── 9. Update hook family stats (non-blocking) ───────────────────────────
   if (queued.hook_family) {
-    supabase.rpc('increment_hook_family_posts', { p_family_id: queued.hook_family })
+    // increment_hook_family_posts never existed in the database; recompute stats instead
+    supabase.rpc('update_hook_family_stats')
       .then(() => {}).catch(() => {})
   }
 

@@ -1,9 +1,10 @@
 /**
  * Revenue Sync — pulls recent Stripe charges into income_entries
- * Runs hourly via Vercel cron, or manually via GET /api/revenue-sync
+ * Runs every 15 minutes from GitHub Actions (daily Vercel cron as fallback). Idempotent.
  */
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
+import { checkCronAuth } from './_lib/cron-auth.js';
 
 const log = (level, msg, data) => {
   const ts = new Date().toISOString();
@@ -11,13 +12,12 @@ const log = (level, msg, data) => {
 };
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  const cronAuth = checkCronAuth(req);
+  if (!cronAuth.ok) return res.status(cronAuth.status).json({ error: cronAuth.error });
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -39,10 +39,14 @@ export default async function handler(req, res) {
     const twentyFourHoursAgo = Math.floor(Date.now() / 1000) - 24 * 60 * 60;
     log('info', 'Starting revenue sync', { since: new Date(twentyFourHoursAgo * 1000).toISOString() });
 
-    const charges = await stripe.charges.list({
-      created: { gte: twentyFourHoursAgo },
-      limit: 100,
-    });
+    // Auto-paginate so a busy day (>100 charges) is never cut off. The 24-hour window plus
+    // reference_id dedup makes the job safe to run at any time and any number of times,
+    // so late or skipped scheduler runs cannot lose a charge.
+    const charges = { data: [] };
+    for await (const charge of stripe.charges.list({ created: { gte: twentyFourHoursAgo }, limit: 100 })) {
+      charges.data.push(charge);
+      if (charges.data.length >= 5000) break;
+    }
 
     log('info', `Found ${charges.data.length} charges in Stripe`);
 
@@ -51,7 +55,7 @@ export default async function handler(req, res) {
       .select('id')
       .or('name.ilike.AI UGC%,name.ilike.%UGC Factory%,name.ilike.%Digital%')
       .limit(1)
-      .single();
+      .maybeSingle();
 
     const jobId = job ? job.id : null;
     let syncedCount = 0;

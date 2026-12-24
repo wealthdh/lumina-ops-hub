@@ -6,6 +6,7 @@
 
 SETUP (Windows only):
   pip install MetaTrader5 supabase schedule python-dotenv requests
+  copy .env.example .env   (then fill in .env — it is git-ignored)
 
 USAGE:
   python coinexx_sync.py          # runs live, syncs every 10s
@@ -20,6 +21,8 @@ This script:
   5. Also starts the REST bridge on port 8080 (optional)
 """
 
+import hmac
+import os
 import sys
 import time
 import json
@@ -50,17 +53,40 @@ except ImportError:
     sys.exit(1)
 
 # ── Config ────────────────────────────────────────────────────────────────────
-# Your CoinExx MT5 credentials
-MT5_LOGIN    = 0           # Set to 0 to use whatever account is already open in MT5
-                           # OR set to your numeric account number
-                           # Find it in MT5: Tools > Options > Server tab, or the title bar
-MT5_PASSWORD = "Drowssap0!"
-MT5_SERVER   = "CoinExx-Live"   # Exact server name shown when logging in to CoinExx
+# All credentials come from environment variables or a local .env file next to this
+# script (see .env.example). Never put passwords or keys in this file: it is public.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+except ImportError:
+    pass  # python-dotenv is optional; plain environment variables also work
 
-# Your Supabase project
-SUPABASE_URL = "https://rjtxkjozlhvnxkzmqffk.supabase.co"
-SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJqdHhram96bGh2bnhrem1xZmZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NTM0NjAsImV4cCI6MjA5MDEyOTQ2MH0.RbF0iZocHiofHQapTt71LYGgSr-4xcXHd-DCSxfZV68"
-USER_ID      = "0ce62691-721c-4eba-bf3e-052731d9839b"   # Your Supabase user UUID
+
+def _require_env(name: str) -> str:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        print(f"ERROR: {name} is not set. Copy mt5_bridge/.env.example to mt5_bridge/.env and fill it in.")
+        sys.exit(1)
+    return value
+
+
+# CoinExx MT5. MT5_LOGIN=0 uses whatever account is already open in the MT5 terminal,
+# in which case MT5_PASSWORD is not needed.
+MT5_LOGIN    = int(os.environ.get("MT5_LOGIN", "0") or 0)
+MT5_PASSWORD = os.environ.get("MT5_PASSWORD", "")
+MT5_SERVER   = os.environ.get("MT5_SERVER", "CoinExx-Live")
+
+# Supabase: the public URL and anon key, plus the Ops Hub account the bridge signs in as.
+# Rows are written as that signed-in user, so Row-Level Security applies (no service key).
+SUPABASE_URL      = _require_env("SUPABASE_URL")
+SUPABASE_ANON_KEY = _require_env("SUPABASE_ANON_KEY")
+BRIDGE_EMAIL      = _require_env("BRIDGE_EMAIL")
+BRIDGE_PASSWORD   = _require_env("BRIDGE_PASSWORD")
+USER_ID           = ""   # filled in from the signed-in session at startup
+
+# Key required on every request to the local REST bridge (header X-LP-Api-Key). Without it the
+# bridge refuses all requests, so no web page or other program can place or close trades.
+BRIDGE_API_KEY    = os.environ.get("BRIDGE_API_KEY", "").strip()
 
 # Bridge REST server (matches the Vite proxy target)
 BRIDGE_PORT  = 8080
@@ -79,7 +105,20 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 # ── Supabase client ───────────────────────────────────────────────────────────
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_ANON_KEY)
+
+
+def sign_in_supabase() -> bool:
+    """Sign in to Supabase as the Ops Hub account; the client refreshes the session itself."""
+    global USER_ID
+    try:
+        res = supabase.auth.sign_in_with_password({"email": BRIDGE_EMAIL, "password": BRIDGE_PASSWORD})
+        USER_ID = res.user.id
+        log.info("✓ Signed in to Supabase as the Ops Hub account")
+        return True
+    except Exception as e:
+        log.error(f"Supabase sign-in failed: {e}")
+        return False
 
 # ── MT5 connection ────────────────────────────────────────────────────────────
 def connect_mt5() -> bool:
@@ -309,7 +348,20 @@ class MT5Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass   # suppress default HTTP logs
 
+    def _authorized(self) -> bool:
+        """Constant-time check of the X-LP-Api-Key header against BRIDGE_API_KEY."""
+        provided = self.headers.get("X-LP-Api-Key", "")
+        if not BRIDGE_API_KEY or not hmac.compare_digest(provided, BRIDGE_API_KEY):
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":"unauthorized"}')
+            return False
+        return True
+
     def do_GET(self):
+        if not self._authorized():
+            return
         parsed = urlparse(self.path)
         path   = parsed.path.rstrip("/")
 
@@ -329,6 +381,8 @@ class MT5Handler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        if not self._authorized():
+            return
         length = int(self.headers.get("Content-Length", 0))
         body   = json.loads(self.rfile.read(length) or b"{}")
         path   = self.path.rstrip("/")
@@ -351,7 +405,7 @@ class MT5Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", len(payload))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # No CORS header: browsers may not call this bridge from web pages.
         self.end_headers()
         self.wfile.write(payload)
 
@@ -453,6 +507,8 @@ class MT5Handler(BaseHTTPRequestHandler):
 
 
 def run_rest_bridge():
+    if not BRIDGE_API_KEY:
+        log.warning("BRIDGE_API_KEY is not set: the REST bridge will refuse every request.")
     server = HTTPServer(("127.0.0.1", BRIDGE_PORT), MT5Handler)
     log.info(f"✓ MT5 REST bridge running on http://localhost:{BRIDGE_PORT}")
     server.serve_forever()
@@ -498,6 +554,10 @@ if __name__ == "__main__":
     print("═" * 60)
     print("  LUMINA OPS HUB — CoinExx MT5 Bridge")
     print("═" * 60)
+
+    if not sign_in_supabase():
+        print("\n⚠️  Could not sign in to Supabase. Check BRIDGE_EMAIL / BRIDGE_PASSWORD in .env.")
+        sys.exit(1)
 
     # Connect to MT5
     if not connect_mt5():

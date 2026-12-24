@@ -11,6 +11,7 @@
  */
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from './_lib/admin-auth.js';
 
 const products = [
   {
@@ -46,17 +47,20 @@ const log = (level, msg, data) => {
 };
 
 export default async function handler(req, res) {
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  // CORS: no wildcard. The dashboard calls this route from its own origin, which needs no
+  // CORS headers. Another origin is allowed only if it is listed in ADMIN_ALLOWED_ORIGINS.
+  const allowedOrigins = (process.env.ADMIN_ALLOWED_ORIGINS || '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  const origin = req.headers?.origin;
+  if (origin && allowedOrigins.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Admin-Secret');
+  }
 
   if (req.method === 'OPTIONS') {
-    res.status(200).end();
+    res.status(204).end();
     return;
   }
 
@@ -75,8 +79,16 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Supabase not configured on server' });
   }
 
-  const stripe = new Stripe(stripeKey);
   const supabase = createClient(supabaseUrl, supabaseKey);
+
+  // ── Admin check: both the orders read and product creation need an administrator ──
+  const authz = await requireAdmin(req, (token) => supabase.auth.getUser(token));
+  if (!authz.ok) {
+    log('warn', 'Refused non-admin request', { method: req.method, status: authz.status });
+    return res.status(authz.status).json({ error: authz.error });
+  }
+
+  const stripe = new Stripe(stripeKey);
 
   // ─── Site URL for redirects ──────────────────────────────────────────────────
   const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL
@@ -85,7 +97,7 @@ export default async function handler(req, res) {
   // ── GET: Fetch recent orders ──────────────────────────────────────────────
   if (req.method === 'GET' && req.query?.action === 'orders') {
     try {
-      const limit = parseInt(req.query?.limit || '50', 10);
+      const limit = Math.min(Math.max(parseInt(req.query?.limit || '50', 10) || 50, 1), 200);
       const { data: orders, error: ordersErr } = await supabase
         .from('orders')
         .select('id, stripe_session_id, product_id, buyer_email, amount, currency, payment_status, created_at')
