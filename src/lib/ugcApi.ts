@@ -475,7 +475,7 @@ export async function generateAndSaveCreative(opts: {
       await supabase
         .from('ugc_creatives')
         .update({
-          status: isRL ? 'queued' : 'error', // rate-limit → back to queued, not error
+          status: isRL ? 'queued' : 'failed', // rate-limit → back to queued; 'failed' is the allowed error status
           error_reason: msg.slice(0, 500),
           retry_count: isRL ? (current?.retry_count || 0) : retryCount,
           updated_at: new Date().toISOString(),

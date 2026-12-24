@@ -3,7 +3,7 @@
  *
  * Server-side queue processor — runs as a Vercel cron every 15 minutes.
  * Picks the next `queued` ugc_creative, generates the video via Kling,
- * marks it `posted`, and logs the distribution attempt.
+ * marks it `posted`, and logs the distribution attempt. With no real video it posts nothing.
  *
  * This makes the pipeline entirely server-driven — no browser tab required.
  *
@@ -112,7 +112,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ skipped: true, reason: 'already_claimed' })
   }
 
-  // ── 5. Generate video via Kling (or use placeholder in dev/no-key mode) ──
+  // ── 5. Generate video via Kling (no placeholder: without a real video nothing is posted) ──
   let videoUrl = null
 
   if (klingApiKey) {
@@ -174,14 +174,23 @@ export default async function handler(req, res) {
         }
       }
     } catch (klingErr) {
-      log('warn', `Kling generation error: ${klingErr.message} — using placeholder`)
+      log('warn', `Kling generation error: ${klingErr.message}`)
     }
   }
 
-  // Fallback: deterministic placeholder so pipeline always advances
+  // No real video: hold the creative back instead of posting a placeholder. Nothing is posted
+  // and nothing is paid for; the creative is marked 'failed' with the reason so it shows in the
+  // dashboard and can be re-queued once video generation works.
   if (!videoUrl) {
-    videoUrl = `https://placehold.co/1280x720/0d1117/7c3aed.mp4?text=LuminaPulse+${queued.id.slice(0, 6)}`
-    log('info', `Using placeholder video for ${queued.id}`)
+    const reason = klingApiKey
+      ? 'No video generated (Kling request failed or signing library missing); not posted'
+      : 'Kling is not configured; not posted'
+    await supabase
+      .from('ugc_creatives')
+      .update({ status: 'failed', error_reason: reason })
+      .eq('id', queued.id)
+    log('warn', `Creative ${queued.id} held back: ${reason}`)
+    return res.status(200).json({ skipped: true, reason: 'no_video', creativeId: queued.id })
   }
 
   // ── 6. Mark ready with video URL ─────────────────────────────────────────

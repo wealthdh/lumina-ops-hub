@@ -33,14 +33,18 @@ Status: **not merged, not deployed.** Merge order: PR #1, PR #2, then this one.
    `@stripe/stripe-js`, `date-fns`, `axios`, `socket.io-client`) and stray `vite.config` temp files.
 
 ## Verification
-- `npm run test:security`: **53 tests, all passing** (MT5 tests replaced by checks that no MT5
+- `npm run test:security`: **55 tests, all passing** (MT5 tests replaced by checks that no MT5
   code or config remains and that the Kling check is free).
 - `tsc --noEmit`: 0 errors. `vite build`: passes.
 
-## Found, not changed
-- `process-queue` signs Kling requests with the `jose` package, which is not installed, so the
-  queue job always falls back to a placeholder video and still marks the creative posted. Adding
-  `jose` would start real, paid generations on every queued creative, so it was left for your call.
+5. **No placeholder posts:** when the queue job has no real video (Kling not configured, the
+   request failed, or the `jose` signing package is missing), it now posts nothing: the creative
+   is set to `failed` with an `error_reason` and the run stops before distribution. Re-queue it
+   once video generation works. The dashboard's own failure path also now writes `failed`
+   instead of `error`, which the database's status check rejected.
+   Context (read-only check, Dec 24): 153 of the 172 posted creatives (Apr 9 to Apr 16) used a
+   placeholder video; none are queued now. `jose` is still not installed, so no paid generation
+   starts on its own.
 
 ## Settings after deploy
 - Delete from Vercel (no longer read): `VITE_MT5_API_KEY`, `VITE_MT5_BRIDGE_URL`,
