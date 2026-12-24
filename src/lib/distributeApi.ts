@@ -6,6 +6,8 @@
  * - Status callbacks for pipeline UI
  */
 
+import { authHeaders } from './authHeaders'
+
 const API_BASE = import.meta.env.VITE_APP_URL || ''
 
 // ─── Logger ─────────────────────────────────────────────────────────────────
@@ -75,7 +77,7 @@ export async function distributeToAll(creativeId: string): Promise<DistributeRes
   const result = await withRetry(async () => {
     const res = await fetch(`${API_BASE}/api/distribute?action=distribute`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ creative_id: creativeId }),
     })
 
@@ -107,7 +109,7 @@ export async function distributeToSingle(
   const result = await withRetry(async () => {
     const res = await fetch(`${API_BASE}/api/distribute?action=single`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ creative_id: creativeId, platform }),
     })
 
@@ -139,7 +141,8 @@ export async function getDistributionStatus(
   creativeId: string
 ): Promise<{ creative_id: string; logs: DistributionLog[] }> {
   const res = await fetch(
-    `${API_BASE}/api/distribute?action=status&creative_id=${creativeId}`
+    `${API_BASE}/api/distribute?action=status&creative_id=${creativeId}`,
+    { headers: await authHeaders() }
   )
 
   if (!res.ok) {
@@ -154,7 +157,7 @@ export async function getDistributionStatus(
 export async function getPlatformConnections(): Promise<{
   platforms: PlatformStatus[]
 }> {
-  const res = await fetch(`${API_BASE}/api/distribute?action=connections`)
+  const res = await fetch(`${API_BASE}/api/distribute?action=connections`, { headers: await authHeaders() })
 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))

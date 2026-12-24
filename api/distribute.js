@@ -16,6 +16,7 @@
  */
 import { createClient } from '@supabase/supabase-js'
 import crypto from 'crypto'
+import { requireAdminOrCron } from './_lib/route-auth.js'
 
 // ─── Supabase (server-side) ─────────────────────────────────────────────────
 function getSupabase() {
@@ -396,13 +397,8 @@ const DISTRIBUTORS = {
 
 // ─── CORS helper ─────────────────────────────────────────────────────────────
 function setCors(res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true')
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST')
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  )
+  // Same-origin only: no CORS headers.
+  void res
 }
 
 // ─── Logger ─────────────────────────────────────────────────────────────────
@@ -425,8 +421,11 @@ export default async function handler(req, res) {
 
   try {
     const supabase = getSupabase()
+    // Posting to social accounts: only an administrator or the scheduler may call this route.
+    const auth = await requireAdminOrCron(req, (t) => supabase.auth.getUser(t))
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error })
     const action = req.query?.action || req.body?.action
-    dlog('info', `Request: ${req.method} action=${action}`, { body: req.body, query: req.query })
+    dlog('info', `Request: ${req.method} action=${action}`)
 
     // ── Distribute to ALL connected platforms ──────────────────────
     if (action === 'distribute' && req.method === 'POST') {

@@ -10,6 +10,7 @@
  * - Income placeholder: triggers a "log revenue" signal when creative is posted
  */
 import { supabase } from './supabase'
+import { authHeaders } from './authHeaders'
 
 // ─── DEV MODE placeholder videos ───────────────────────────────────────────
 const DEV_MODE_VIDEOS = [
@@ -210,7 +211,7 @@ export async function createTextToVideoTask(
 
   const res = await fetch(`${API_BASE}/api/kling?action=text2video`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify({
       action: 'text2video',
       prompt: opts.prompt,
@@ -256,7 +257,8 @@ export async function pollTaskStatus(
   creativeId?: string
 ): Promise<KlingVideoResult> {
   const res = await fetch(
-    `${API_BASE}/api/kling?action=status&task_id=${taskId}&type=${type}${creativeId ? `&creativeId=${creativeId}` : ''}`
+    `${API_BASE}/api/kling?action=status&task_id=${taskId}&type=${type}${creativeId ? `&creativeId=${creativeId}` : ''}`,
+    { headers: await authHeaders() }
   )
 
   if (res.status === 429) {
@@ -494,7 +496,7 @@ export async function isKlingConfigured(): Promise<boolean> {
   try {
     const res = await fetch(`${API_BASE}/api/kling?action=text2video`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ prompt: 'test', action: 'text2video' }),
     })
     // 400 = missing prompt (but API is reachable + configured)

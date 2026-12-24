@@ -6,10 +6,13 @@
  *
  * Environment variables:
  *   MT5_BRIDGE_URL  — e.g. http://your-vps:8080  (the EA's HTTP server)
- *   MT5_API_KEY     — shared secret for X-LP-Api-Key header
+ *   MT5_API_KEY     — shared secret sent to the bridge as X-LP-Api-Key (server-side only)
+ *   ADMIN_USER_IDS  — only these signed-in users may call this route
  *   SUPABASE_URL    — for fallback cache reads
  *   SUPABASE_SERVICE_KEY — service role key for server-side Supabase
  */
+
+import { requireAdminEdge } from './_lib/edge-admin.js'
 
 export const config = { runtime: 'edge' }
 
@@ -17,26 +20,20 @@ export default async function handler(req) {
   const url = new URL(req.url)
   const path = url.pathname.replace(/^\/api\/mt5/, '') || '/'
   const bridgeUrl = process.env.MT5_BRIDGE_URL
-  const apiKey = process.env.MT5_API_KEY || process.env.VITE_MT5_API_KEY
+  // Server-side only: forwarded to the bridge. Never use a VITE_ variable (those ship to browsers).
+  const apiKey = process.env.MT5_API_KEY || ''
 
-  // CORS headers
-  const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, X-LP-Api-Key',
-  }
+  // Same-origin only: no CORS headers.
+  const corsHeaders = {}
 
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: corsHeaders })
+    return new Response(null, { status: 204 })
   }
 
-  // Validate API key from client
-  const clientKey = req.headers.get('x-lp-api-key')
-  if (apiKey && clientKey !== apiKey) {
-    return Response.json(
-      { error: 'Unauthorized' },
-      { status: 401, headers: corsHeaders }
-    )
+  // Account data and order placement: only a signed-in administrator.
+  const auth = await requireAdminEdge(req)
+  if (!auth.ok) {
+    return Response.json({ error: auth.error }, { status: auth.status })
   }
 
   // If bridge URL is configured, proxy to real EA
@@ -65,7 +62,7 @@ export default async function handler(req) {
   // Fallback: serve cached data from Supabase
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseKey =
-    process.env.SUPABASE_SERVICE_KEY || process.env.VITE_SUPABASE_ANON_KEY
+    process.env.SUPABASE_SERVICE_KEY
 
   if (!supabaseUrl || !supabaseKey) {
     return Response.json(

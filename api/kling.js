@@ -14,6 +14,7 @@
  */
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { requireAdmin } from './_lib/admin-auth.js';
 
 // ─── DEV MODE fallback (guaranteed public video) ────────────────────────────
 const DEV_MODE_VIDEOS = [
@@ -57,13 +58,8 @@ function getSupabaseClient() {
 
 // ─── CORS helper ────────────────────────────────────────────────────────────
 function setCors(res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,POST');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+  // Same-origin only: the dashboard calls this route from its own domain, so no CORS headers.
+  void res;
 }
 
 // ─── Logger ─────────────────────────────────────────────────────────────────
@@ -196,6 +192,12 @@ async function ensurePublicVideoUrl(videoUrl, creativeId) {
 export default async function handler(req, res) {
   setCors(res);
   if (req.method === 'OPTIONS') return res.status(200).end();
+
+  // Every action spends Kling credits or changes creatives, so only an administrator may call it.
+  const authClient = getSupabaseClient();
+  if (!authClient) return res.status(500).json({ error: 'Supabase not configured' });
+  const auth = await requireAdmin(req, (t) => authClient.auth.getUser(t));
+  if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
   if (!process.env.KLING_ACCESS_KEY || !process.env.KLING_SECRET_KEY ||
       process.env.KLING_ACCESS_KEY === 'your_kling_access_key_here') {

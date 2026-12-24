@@ -1,3 +1,40 @@
+# HANDOFF: admin checks on the video, posting and MT5 proxy routes (PR #2)
+
+Branch: `fix/route-auth`, stacked on PR #1 (`fix/stripe-route-admin-auth`). Status: **not merged,
+not deployed.** Merge PR #1 first, then this one. Everything below the line is PR #1's handoff.
+
+## What changed
+- `api/kling.js` (video generation), `api/distribute.js` (social posting) and `api/mt5.js`
+  (MT5 proxy) now require a signed-in administrator (same `ADMIN_USER_IDS` allowlist as the
+  Stripe route): 401 without sign-in, 403 for anyone else. `distribute` also accepts the
+  scheduler's `CRON_SECRET`, which `process-queue` now sends for its server-to-server call.
+- No wildcard CORS on these routes (the dashboard calls them from its own domain).
+- `distribute` no longer writes request bodies to the logs.
+- `api/mt5.js` no longer reads `VITE_MT5_API_KEY` (VITE_ variables are built into the public
+  browser bundle) or the anon key; it uses only server-side `MT5_API_KEY` and the service key.
+  New `api/_lib/edge-admin.js` does the admin check for this Edge-runtime route.
+- Dashboard: `src/lib/authHeaders.ts` (new) adds the signed-in user's token; used by
+  `ugcApi.ts`, `distributeApi.ts` and `mt5Bridge.ts`. `.env.example` updated.
+- Tests: `tests/route-auth.test.mjs` (17 tests). `npm run test:security`: **57 tests, all
+  passing**; `vite build` passes.
+
+## Settings
+- Vercel: `ADMIN_USER_IDS` and `CRON_SECRET` (already required by PR #1).
+- Vercel: `MT5_API_KEY` = the same value as `BRIDGE_API_KEY` in `mt5_bridge/.env`, only if the
+  Vercel proxy should reach the bridge (`MT5_BRIDGE_URL`). Pick a new value: the old key was in
+  the browser bundle. After deploying, delete `VITE_MT5_API_KEY` from Vercel.
+- Local dev: the Vite dev proxy to the bridge sends no key, so MT5 calls in `npm run dev` get
+  401 by design (adding the key there would let any web page on the PC use it).
+
+## Deploy and rollback
+Deploy: merge PR #1 and follow its procedure; then merge this PR into `main`; after the Vercel
+deployment is Ready, sign in and check the UGC pipeline, the distribution panel and the MT5
+panel load; then delete `VITE_MT5_API_KEY` from Vercel.
+Rollback: promote the previous Vercel production deployment, then `git revert -m 1 <merge-sha>`.
+No database changes in this PR.
+
+---
+
 # HANDOFF: Ops Hub security remediation (Phase 1 + Phase 2)
 
 Branch: `fix/stripe-route-admin-auth` (PR #1). Status: **not merged, not deployed to production.**
