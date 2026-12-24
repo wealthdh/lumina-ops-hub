@@ -17,11 +17,15 @@ pip install MetaTrader5 supabase schedule python-dotenv requests
 - Note your **numeric account number** (e.g. `123456789`)
 - This is different from your email login
 
-### 3. Edit coinexx_sync.py
-Open the file and update line 42:
-```python
-MT5_LOGIN = 123456789   # ← Your actual account number here
-```
+### 3. Put your credentials in a local `.env` file
+Copy `.env.example` to `.env` in this folder and fill it in. `.env` is git-ignored, so it
+never reaches GitHub. Never write passwords or keys into `coinexx_sync.py` itself.
+
+- `MT5_LOGIN` / `MT5_PASSWORD` / `MT5_SERVER`: leave `MT5_LOGIN=0` to use the account already
+  open in the MT5 terminal (then no MT5 password is needed).
+- `SUPABASE_URL` / `SUPABASE_ANON_KEY`: from Supabase, Project Settings > API.
+- `BRIDGE_EMAIL` / `BRIDGE_PASSWORD`: your Ops Hub dashboard login. The bridge signs in as you,
+  so database security rules apply and no service key is ever stored on this PC.
 
 ### 4. Test the connection
 ```bash

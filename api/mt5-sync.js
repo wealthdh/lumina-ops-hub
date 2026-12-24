@@ -6,6 +6,7 @@
  * and only has a profit column (no loss/commission).
  */
 import { createClient } from '@supabase/supabase-js';
+import { checkCronAuth } from './_lib/cron-auth.js';
 
 const log = (level, msg, data) => {
   const ts = new Date().toISOString();
@@ -13,13 +14,12 @@ const log = (level, msg, data) => {
 };
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  const cronAuth = checkCronAuth(req);
+  if (!cronAuth.ok) return res.status(cronAuth.status).json({ error: cronAuth.error });
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const supabaseKey = process.env.SUPABASE_SERVICE_KEY;
@@ -90,7 +90,7 @@ export default async function handler(req, res) {
       .select('id')
       .or('name.ilike.%LuminaPulse%,name.ilike.%Liquidity Sniper%,name.ilike.%MT5%')
       .limit(1)
-      .single();
+      .maybeSingle();
 
     if (job) {
       const { error: updateError } = await supabase
@@ -98,7 +98,6 @@ export default async function handler(req, res) {
         .update({
           daily_profit: dailyProfit,
           monthly_profit: monthlyProfit,
-          updated_at: new Date().toISOString(),
         })
         .eq('id', job.id);
 

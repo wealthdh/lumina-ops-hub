@@ -1,0 +1,39 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+
+const files = execSync('git ls-files', { encoding: 'utf8' }).split('\n')
+  .filter((f) => f && existsSync(f) && !/\.(png|jpe?g|gif|ico|webp|mp4|lock|woff2?)$/i.test(f) && !f.includes('package-lock'));
+
+test('no Supabase/JWT keys are committed', () => {
+  const jwt = /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/;
+  const hits = files.filter((f) => jwt.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(hits, []);
+});
+test('no hardcoded MT5 or bridge passwords in the bridge script', () => {
+  const src = readFileSync('mt5_bridge/coinexx_sync.py', 'utf8');
+  assert.doesNotMatch(src, /MT5_PASSWORD\s*=\s*["'][^"']+["']/);
+  assert.doesNotMatch(src, /BRIDGE_PASSWORD\s*=\s*["'][^"']+["']/);
+  assert.match(src, /os\.environ/);
+});
+test('Vercel crons are daily (Hobby plan limit)', () => {
+  const { crons = [] } = JSON.parse(readFileSync('vercel.json', 'utf8'));
+  for (const c of crons) {
+    const [min, hour] = c.schedule.split(/\s+/);
+    assert.match(min, /^\d+$/, c.path); assert.match(hour, /^\d+$/, c.path);
+  }
+});
+test('scheduled-jobs workflow sends the cron secret and needs no write access', () => {
+  const wf = readFileSync('.github/workflows/scheduled-jobs.yml', 'utf8');
+  assert.match(wf, /secrets\.CRON_SECRET/); assert.match(wf, /Authorization: Bearer/);
+  assert.match(wf, /contents:\s*read/);
+});
+test('public sign-up is not offered in the login screen', () => {
+  assert.doesNotMatch(readFileSync('src/components/AuthGate.tsx', 'utf8'), /Sign up/);
+});
+test('Phase 2 migrations and rollback are present', () => {
+  for (const f of ['supabase/migrations/20261224000000_phase2_security.sql',
+    'supabase/migrations/20261224000000_phase2_security.rollback.sql',
+    'supabase/migrations/20261224000100_mt5_bridge_income_policy.sql']) assert.ok(existsSync(f), f);
+});

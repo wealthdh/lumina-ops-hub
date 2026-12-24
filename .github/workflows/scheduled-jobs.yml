@@ -1,0 +1,50 @@
+# Runs the Ops Hub scheduled jobs more often than Vercel's free plan allows (Vercel Hobby
+# only permits once-daily crons, which vercel.json keeps as a fallback).
+#
+# Setup (repository Settings > Secrets and variables > Actions):
+#   secret   CRON_SECRET    same value as the CRON_SECRET env var in Vercel
+#   variable OPS_HUB_URL    optional, defaults to https://lumina-ops-hub.vercel.app
+# Note: GitHub may delay scheduled runs by several minutes, and pauses schedules in
+# repositories with no activity for 60 days.
+name: Scheduled jobs
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'   # mt5-sync + process-queue every 15 min; revenue-sync at :00
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BASE_URL: ${{ vars.OPS_HUB_URL || 'https://lumina-ops-hub.vercel.app' }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+    steps:
+      - name: Check secret is configured
+        run: |
+          if [ -z "$CRON_SECRET" ]; then echo "::error::CRON_SECRET secret is not set"; exit 1; fi
+      - name: Call jobs
+        run: |
+          set -u
+          call() {
+            code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 290 \
+              -H "Authorization: Bearer ${CRON_SECRET}" "${BASE_URL}$1")
+            echo "$1 -> HTTP $code"
+            head -c 400 /tmp/out.json; echo
+            [ "$code" -lt 400 ] || failed=1
+          }
+          failed=0
+          call /api/mt5-sync
+          call /api/process-queue
+          if [ "$(date -u +%M)" -lt 15 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            call /api/revenue-sync
+          fi
+          exit $failed

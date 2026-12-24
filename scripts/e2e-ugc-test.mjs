@@ -10,7 +10,8 @@ import { createClient } from '@supabase/supabase-js';
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 const SUPABASE_URL = 'https://rjtxkjozlhvnxkzmqffk.supabase.co';
-const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJqdHhram96bGh2bnhrem1xZmZrIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NTM0NjAsImV4cCI6MjA5MDEyOTQ2MH0.RbF0iZocHiofHQapTt71LYGgSr-4xcXHd-DCSxfZV68';
+const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_ANON_KEY || '';
+if (!SUPABASE_KEY) { console.error('Set SUPABASE_SERVICE_KEY or SUPABASE_ANON_KEY'); process.exit(1); }
 const DEV_VIDEO = 'https://sample-videos.com/video123/mp4/720/big_buck_bunny_720p_1mb.mp4';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);

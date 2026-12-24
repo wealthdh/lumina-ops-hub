@@ -1,58 +1,75 @@
-# HANDOFF: admin check on the Stripe payment-link route
+# HANDOFF: Ops Hub security remediation (Phase 1 + Phase 2)
 
-Branch: `fix/stripe-route-admin-auth`. Status: **not merged, not deployed to production.**
+Branch: `fix/stripe-route-admin-auth` (PR #1). Status: **not merged, not deployed to production.**
 A Vercel preview build may run for this branch; that is expected.
 
 ## What changed and why
-Before: `POST /api/create-payment-links` (creates live Stripe products, prices and payment links)
-and `GET /api/create-payment-links?action=orders` (returns recent orders) had no sign-in or admin
-check, and sent `Access-Control-Allow-Origin: *`. Anyone on the internet could call them.
-
-After: both actions require an administrator. Everyone else gets 401 (not signed in) or 403
-(signed in but not an admin), and Stripe is never called.
+1. **Stripe admin route** (Phase 1): `POST /api/create-payment-links` and `GET ...?action=orders`
+   now require an administrator (401 not signed in, 403 not an admin; Stripe never called).
+   Wildcard CORS removed; orders `limit` clamped to 1-200.
+2. **Scheduled jobs require a secret**: `/api/mt5-sync`, `/api/process-queue` and
+   `/api/revenue-sync` refuse any request without `Authorization: Bearer $CRON_SECRET`
+   (503 if the secret isn't configured, 401 if wrong). Wildcard CORS removed.
+3. **Schedule moved off Vercel's Hobby limit**: Vercel Hobby only allows daily crons, which made
+   every deploy fail. `vercel.json` crons are now daily (05:00/05:15/05:30 UTC) as a fallback, and
+   `.github/workflows/scheduled-jobs.yml` calls the three routes every 15 minutes (revenue-sync
+   hourly) with the secret. Free for a public repo. GitHub only runs schedules from the default
+   branch, so it starts after merge.
+4. **Scheduled-job errors fixed**: `mt5-sync` no longer writes a nonexistent `ops_jobs.updated_at`
+   column (PATCH 400); job and queue lookups use `.maybeSingle()` (no PGRST116/406 when empty);
+   `process-queue` calls the existing `update_hook_family_stats` function instead of a missing one.
+5. **Registration closed**: the login screen no longer offers sign-up (Supabase sign-ups were also
+   turned off in the dashboard).
+6. **MT5 bridge credentials**: `mt5_bridge/coinexx_sync.py` reads every credential from a local,
+   git-ignored `.env` (see `mt5_bridge/.env.example`) and signs in to Supabase as the owner, so
+   Row-Level Security applies and no service key lives on the PC. No credentials in code.
+7. **Keys removed from the repo**: the Supabase key copies in `mt5_bridge/coinexx_sync.py` and
+   `scripts/e2e-ugc-test.mjs` are replaced with environment variables.
+8. **Database hardening** (already applied live, recorded as migrations): privileged database
+   functions restricted to trusted roles, shared tables limited to an admin allowlist, storage
+   buckets tightened, MT5 bridge allowed to write its own trade income.
 
 ## Files
-- `api/_lib/admin-auth.js` (new): `requireAdmin()` helper. Accepts a Supabase access token
-  (`Authorization: Bearer ...`) for a user listed in `ADMIN_USER_IDS` or `ADMIN_EMAILS`, or an
-  `x-admin-secret` header equal to `ADMIN_API_SECRET` (for scripts, constant-time compare).
-  Fails closed: if none of those env vars is set, every request is refused.
-  Vercel does not deploy files under `api/_lib` as routes.
-- `api/create-payment-links.js`: runs the admin check before any Stripe or orders work; wildcard
-  CORS removed (same-origin calls need none; other origins only via `ADMIN_ALLOWED_ORIGINS`);
-  orders `limit` clamped to 1-200.
-- `src/components/DigitalAssetStore.tsx`: "Initialize store" now sends the signed-in user's
-  access token.
-- `tests/admin-auth.test.mjs`, `tests/create-payment-links.test.mjs`, `tests/stub-loader.mjs`:
-  tests with stubbed Stripe/Supabase (no network, no real keys).
-- `package.json`: `npm run test:security`.
+- `api/_lib/admin-auth.js`, `api/_lib/cron-auth.js` (new helpers; not deployed as routes).
+- `api/create-payment-links.js`, `api/mt5-sync.js`, `api/process-queue.js`, `api/revenue-sync.js`.
+- `src/components/DigitalAssetStore.tsx` (sends the access token), `src/components/AuthGate.tsx`.
+- `vercel.json`, `.github/workflows/scheduled-jobs.yml` (new).
+- `mt5_bridge/coinexx_sync.py`, `mt5_bridge/.env.example` (new), `mt5_bridge/README.md`.
+- `supabase/migrations/20261224000000_phase2_security.sql` + `.rollback.sql`,
+  `supabase/migrations/20261224000100_mt5_bridge_income_policy.sql`.
+- `scripts/e2e-ugc-test.mjs` (reads its key from the environment).
+- Tests: `tests/admin-auth`, `create-payment-links`, `cron-auth`, `scheduled-jobs`, `repo-hygiene`
+  (`.test.mjs`), `tests/stub-loader.mjs`. `package.json`: `npm run test:security`.
 
-## Env vars (names only) needed before deploying
-- `ADMIN_USER_IDS`: comma-separated Supabase auth user ids allowed to use the route (set the
-  owner's id). **Without it (or one of the two below) the route refuses everyone**, including
-  the dashboard's "Initialize store" button.
+## Env vars and secrets (names only) needed before merging
+Vercel (Production + Preview):
+- `CRON_SECRET`: long random string. **Without it every scheduled job returns 503.**
+- `ADMIN_USER_IDS`: the owner's Supabase user id. **Without it the Stripe route refuses everyone.**
 - Optional: `ADMIN_EMAILS`, `ADMIN_API_SECRET`, `ADMIN_ALLOWED_ORIGINS`.
-- Unchanged: `STRIPE_SECRET_KEY`, `SUPABASE_URL`/`VITE_SUPABASE_URL`, `SUPABASE_SERVICE_KEY`.
+GitHub repo (Settings > Secrets and variables > Actions):
+- Secret `CRON_SECRET`: same value as in Vercel.
+- Optional variable `OPS_HUB_URL` (defaults to https://lumina-ops-hub.vercel.app).
+MT5 bridge PC (`mt5_bridge/.env`, never committed): `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER`,
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `BRIDGE_EMAIL`, `BRIDGE_PASSWORD`.
 
 ## Tests
-`npm run test:security` (Node 22): 16 tests, all passing. Covers: no sign-in -> 401, bad token
--> 401, non-admin -> 403 for both actions with zero Stripe calls, admin allowed by id and by
-email, admin secret, fail-closed when unconfigured, no wildcard CORS.
-Not run: `tsc`/`vite build` (dependencies not installed in this environment); the TSX change is
-a small header addition.
+`npm run test:security` (Node 22): **35 tests, all passing**. Covers the admin check (401/403,
+zero Stripe calls, fail-closed), the cron secret (missing/wrong/right, fail-closed, no wildcard
+CORS on all three job routes), and repo hygiene (no committed JWT keys, no hardcoded bridge
+passwords, daily Vercel crons, workflow uses the secret with read-only permissions, no sign-up
+link, migrations present). `vite build` passes.
 
-## Database changes made separately (already live in Supabase, not part of this PR)
-On Dec 23, Row-Level Security was turned on for 13 tables and open-to-anyone policies were
-removed from 12 tables in the Ops Hub Supabase project; owner-only policies replaced them.
-The scheduled jobs (service key) and the signed-in dashboard were verified working afterwards.
-A migration file recording those policies has not been added yet.
+## Rollback
+- Code: revert the PR's commits (or redeploy the previous Vercel production deployment).
+- Database: run `supabase/migrations/20261224000000_phase2_security.rollback.sql` in the SQL
+  editor (it also lists the two statements that undo the MT5 income policy). It restores the
+  previous policies, function grants and bucket settings. The admin allowlist table stays.
+- Sign-ups: Supabase > Authentication > Sign In / Providers > "Allow new users to sign up".
+- Schedule: disable the GitHub workflow (Actions > Scheduled jobs > Disable) and restore the old
+  `vercel.json` cron strings only on a Pro plan.
+- Cron secret: unsetting `CRON_SECRET` makes the jobs return 503; it does not reopen them.
 
-## Other findings
-A wider security audit was done on Dec 23. Its open items are kept in the owner's private
-handoff notes, not in this public repository.
-
-## Known pre-existing bugs (unchanged)
-- `mt5-sync`: writes an `updated_at` column that `ops_jobs` does not have (PATCH 400 every run).
-- `process-queue`: `.single()` errors (PGRST116) when the queue is empty; use `.maybeSingle()`.
-
-## Deploy status
-Nothing merged or deployed to production. Set `ADMIN_USER_IDS` in Vercel before merging.
+## Deploy status / blockers
+Nothing merged or deployed to production. Before merging: set `CRON_SECRET` (Vercel + GitHub) and
+`ADMIN_USER_IDS` (Vercel). The MT5 bridge needs its `.env` filled in on the trading PC before it
+can sync again. Further audit notes are kept in the owner's private handoff, not in this repo.

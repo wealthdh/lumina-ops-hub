@@ -9,7 +9,7 @@ const STRIPE = `export default class Stripe {
 const SUPA = `export function createClient() {
   const q = () => {
     const b = { select: () => b, eq: () => b, order: () => b, limit: async () => ({ data: [{ id: 1 }], error: null }),
-      single: async () => ({ data: null, error: null }), insert: async () => ({ error: null }), upsert: async () => ({ error: null }),
+      single: async () => ({ data: null, error: null }), maybeSingle: async () => ({ data: null, error: null }), insert: async () => ({ error: null }), upsert: async () => ({ error: null }),
       update: () => b, then: undefined };
     return b;
   };

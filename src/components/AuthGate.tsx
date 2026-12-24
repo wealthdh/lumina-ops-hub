@@ -200,14 +200,8 @@ function LoginScreen() {
             </button>
           </form>
 
-          <div className="mt-4 text-center">
-            <button
-              onClick={() => { setMode(mode === 'login' ? 'signup' : 'login'); setError(null); setSuccessMsg(null) }}
-              className="text-xs text-lumina-dim hover:text-lumina-pulse transition-colors"
-            >
-              {mode === 'login' ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
-            </button>
-          </div>
+          {/* Public sign-up is disabled (Supabase Auth setting + admin allowlist). */}
+          <p className="mt-4 text-center text-xs text-lumina-dim">Access is limited to authorized accounts.</p>
         </div>
 
         {/* Footer hint */}

@@ -4,6 +4,7 @@
  */
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
+import { checkCronAuth } from './_lib/cron-auth.js';
 
 const log = (level, msg, data) => {
   const ts = new Date().toISOString();
@@ -11,13 +12,12 @@ const log = (level, msg, data) => {
 };
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  const cronAuth = checkCronAuth(req);
+  if (!cronAuth.ok) return res.status(cronAuth.status).json({ error: cronAuth.error });
 
   const stripeKey = process.env.STRIPE_SECRET_KEY;
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
       .select('id')
       .or('name.ilike.AI UGC%,name.ilike.%UGC Factory%,name.ilike.%Digital%')
       .limit(1)
-      .single();
+      .maybeSingle();
 
     const jobId = job ? job.id : null;
     let syncedCount = 0;
