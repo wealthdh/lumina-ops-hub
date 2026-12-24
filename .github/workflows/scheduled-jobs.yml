@@ -10,7 +10,7 @@ name: Scheduled jobs
 
 on:
   schedule:
-    - cron: '*/15 * * * *'   # mt5-sync + process-queue every 15 min; revenue-sync at :00
+    - cron: '*/15 * * * *'   # all three jobs every 15 min
   workflow_dispatch: {}
 
 permissions:
@@ -34,17 +34,19 @@ jobs:
       - name: Call jobs
         run: |
           set -u
+          # Only the route and HTTP status are logged. Response bodies are discarded so no
+          # operational data ever appears in the public Actions logs.
           call() {
-            code=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 290 \
-              -H "Authorization: Bearer ${CRON_SECRET}" "${BASE_URL}$1")
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 290 \
+              -H "Authorization: Bearer ${CRON_SECRET}" "${BASE_URL}$1" 2>/dev/null) || code=000
             echo "$1 -> HTTP $code"
-            head -c 400 /tmp/out.json; echo
-            [ "$code" -lt 400 ] || failed=1
+            [ "$code" -ge 200 ] && [ "$code" -lt 400 ] || failed=1
           }
           failed=0
           call /api/mt5-sync
           call /api/process-queue
-          if [ "$(date -u +%M)" -lt 15 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            call /api/revenue-sync
-          fi
+          # revenue-sync runs on every run, not only at the top of the hour, so a late or
+          # skipped scheduled run never skips it. It re-reads the last 24 hours of Stripe
+          # charges and skips ones already recorded, so repeated runs are safe.
+          call /api/revenue-sync
           exit $failed

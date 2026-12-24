@@ -12,9 +12,14 @@ A Vercel preview build may run for this branch; that is expected.
    (503 if the secret isn't configured, 401 if wrong). Wildcard CORS removed.
 3. **Schedule moved off Vercel's Hobby limit**: Vercel Hobby only allows daily crons, which made
    every deploy fail. `vercel.json` crons are now daily (05:00/05:15/05:30 UTC) as a fallback, and
-   `.github/workflows/scheduled-jobs.yml` calls the three routes every 15 minutes (revenue-sync
-   hourly) with the secret. Free for a public repo. GitHub only runs schedules from the default
-   branch, so it starts after merge.
+   `.github/workflows/scheduled-jobs.yml` calls all three routes every 15 minutes with the secret.
+   It logs only each route and HTTP status (response bodies are discarded, never printed).
+   Free for a public repo. GitHub only runs schedules from the default branch, so it starts
+   after merge.
+   Revenue sync no longer depends on a run starting at the top of the hour: it runs on every
+   scheduler run, re-reads the last 24 hours of Stripe charges (auto-paginated, no 100-charge
+   cap) and skips charges already recorded by `reference_id`, so late, skipped or repeated runs
+   cannot lose or duplicate a charge.
 4. **Scheduled-job errors fixed**: `mt5-sync` no longer writes a nonexistent `ops_jobs.updated_at`
    column (PATCH 400); job and queue lookups use `.maybeSingle()` (no PGRST116/406 when empty);
    `process-queue` calls the existing `update_hook_family_stats` function instead of a missing one.
@@ -41,6 +46,21 @@ A Vercel preview build may run for this branch; that is expected.
 - Tests: `tests/admin-auth`, `create-payment-links`, `cron-auth`, `scheduled-jobs`, `repo-hygiene`
   (`.test.mjs`), `tests/stub-loader.mjs`. `package.json`: `npm run test:security`.
 
+## Settings status (Dec 24)
+Not yet set: the Vercel connector used here has no permission to read or write environment
+variables, and GitHub Actions secrets cannot be written from this environment. The owner sets
+these three by hand (steps below); choose your own long random `CRON_SECRET` and paste the same
+value into both places. It must never be committed, logged or put in this file.
+
+## Credentials found in git history (Dec 24 scan of all 127 commits)
+- CoinExx MT5 password in `mt5_bridge/coinexx_sync.py` (removed from the code, still in history):
+  must be changed at the broker by the owner. Then put the new one only in `mt5_bridge/.env`.
+- Supabase anon (public) key in `mt5_bridge/coinexx_sync.py` and `scripts/e2e-ugc-test.mjs`:
+  this key is public by design (it also ships in the web app). Data is protected by Row-Level
+  Security, so rotation is not required. Rotating it would invalidate the web app's key, the
+  service key used by Vercel and edge functions, and every signed-in session until all are updated.
+- No Stripe, service-role, OpenAI, GitHub, AWS or private keys found in history.
+
 ## Env vars and secrets (names only) needed before merging
 Vercel (Production + Preview):
 - `CRON_SECRET`: long random string. **Without it every scheduled job returns 503.**
@@ -53,11 +73,12 @@ MT5 bridge PC (`mt5_bridge/.env`, never committed): `MT5_LOGIN`, `MT5_PASSWORD`,
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `BRIDGE_EMAIL`, `BRIDGE_PASSWORD`.
 
 ## Tests
-`npm run test:security` (Node 22): **35 tests, all passing**. Covers the admin check (401/403,
+`npm run test:security` (Node 22): **37 tests, all passing** (Dec 24 rerun). Covers the admin check (401/403,
 zero Stripe calls, fail-closed), the cron secret (missing/wrong/right, fail-closed, no wildcard
 CORS on all three job routes), and repo hygiene (no committed JWT keys, no hardcoded bridge
 passwords, daily Vercel crons, workflow uses the secret with read-only permissions, no sign-up
-link, migrations present). `vite build` passes.
+link, migrations present, scheduler never logs response bodies, revenue sync runs on every
+scheduler run and paginates). `vite build` passes.
 
 ## Rollback
 - Code: revert the PR's commits (or redeploy the previous Vercel production deployment).

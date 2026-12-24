@@ -37,3 +37,17 @@ test('Phase 2 migrations and rollback are present', () => {
     'supabase/migrations/20261224000000_phase2_security.rollback.sql',
     'supabase/migrations/20261224000100_mt5_bridge_income_policy.sql']) assert.ok(existsSync(f), f);
 });
+test('scheduler never logs response bodies', () => {
+  const wf = readFileSync('.github/workflows/scheduled-jobs.yml', 'utf8');
+  assert.match(wf, /-o \/dev\/null/);
+  assert.doesNotMatch(wf, /head -c|cat \/tmp|tee |out\.json/);
+});
+test('revenue sync does not depend on the run starting at the top of the hour', () => {
+  const wf = readFileSync('.github/workflows/scheduled-jobs.yml', 'utf8');
+  assert.doesNotMatch(wf, /date -u \+%M/);
+  const callLine = wf.split('\n').find((l) => l.includes('call /api/revenue-sync'));
+  assert.ok(callLine && /^\s{10}call /.test(callLine), 'revenue-sync is called unconditionally');
+  const src = readFileSync('api/revenue-sync.js', 'utf8');
+  assert.match(src, /for await \(const charge of stripe\.charges\.list/);
+  assert.match(src, /reference_id/);
+});
