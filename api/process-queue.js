@@ -199,7 +199,7 @@ export default async function handler(req, res) {
       `${appUrl}/api/distribute`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.CRON_SECRET}` },
         body: JSON.stringify({ action: 'distribute', creative_id: queued.id }),
       },
       30_000

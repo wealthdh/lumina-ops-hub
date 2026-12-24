@@ -15,16 +15,16 @@
  */
 
 import type { MT5Account, MT5Trade } from './types'
+import { authHeaders } from './authHeaders'
 
 const BASE = '/api/mt5'
-const API_KEY = import.meta.env.VITE_MT5_API_KEY as string
 
 async function mtFetch<T>(path: string, opts?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
     headers: {
       'Content-Type': 'application/json',
-      'X-LP-Api-Key': API_KEY,
+      ...(await authHeaders()),
       ...(opts?.headers ?? {}),
     },
   })
