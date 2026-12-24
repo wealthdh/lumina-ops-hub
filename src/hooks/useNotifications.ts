@@ -3,7 +3,7 @@
  *
  * Uses the Notification API (no server push needed — fires locally).
  * Triggers on:
- *   - Trade close with >$50 PnL (from MT5)
+ *   - Trade close with >$50 PnL
  *   - Income entry logged (Stripe webhook or manual)
  *   - Daily goal met for any job
  *   - New Polymarket position resolved
@@ -17,14 +17,12 @@ export type NotificationEvent =
   | { type: 'income_logged'; jobName: string; amount: number; source: string }
   | { type: 'goal_met'; jobName: string; earned: number; goal: number }
   | { type: 'withdrawal_sent'; amount: number; txHash: string }
-  | { type: 'mt5_margin_alert'; level: number }
 
 const ICONS: Record<string, string> = {
   trade_close:       '📈',
   income_logged:     '💵',
   goal_met:          '🎯',
   withdrawal_sent:   '🚀',
-  mt5_margin_alert:  '⚠️',
 }
 
 /**
@@ -64,10 +62,6 @@ export function fireNotification(event: NotificationEvent): void {
     case 'withdrawal_sent':
       title = `${icon} Withdrawal Sent`
       body  = `$${event.amount.toLocaleString()} sent on-chain · ${event.txHash.slice(0, 12)}…`
-      break
-    case 'mt5_margin_alert':
-      title = `${icon} MT5 Margin Alert`
-      body  = `Margin level at ${event.level.toFixed(0)}% — check LuminaPulse`
       break
   }
 

@@ -11,12 +11,6 @@ test('no Supabase/JWT keys are committed', () => {
   const hits = files.filter((f) => jwt.test(readFileSync(f, 'utf8')));
   assert.deepEqual(hits, []);
 });
-test('no hardcoded MT5 or bridge passwords in the bridge script', () => {
-  const src = readFileSync('mt5_bridge/coinexx_sync.py', 'utf8');
-  assert.doesNotMatch(src, /MT5_PASSWORD\s*=\s*["'][^"']+["']/);
-  assert.doesNotMatch(src, /BRIDGE_PASSWORD\s*=\s*["'][^"']+["']/);
-  assert.match(src, /os\.environ/);
-});
 test('Vercel crons are daily (Hobby plan limit)', () => {
   const { crons = [] } = JSON.parse(readFileSync('vercel.json', 'utf8'));
   for (const c of crons) {
@@ -57,11 +51,19 @@ test('scheduler client timeouts fit inside the job timeout', () => {
   const total = [...wf.matchAll(/^\s+call \/api\/[\w-]+ (\d+)/gm)].reduce((a, m) => a + Number(m[1]), 0);
   assert.ok(total > 0 && total < jobMin * 60, `${total}s of calls vs ${jobMin} min job`);
 });
-test('local MT5 bridge requires a key and sends no wildcard CORS', () => {
-  const src = readFileSync('mt5_bridge/coinexx_sync.py', 'utf8');
-  assert.match(src, /hmac\.compare_digest\(provided, BRIDGE_API_KEY\)/);
-  assert.match(src, /def do_GET\(self\):\s*\n\s*if not self\._authorized\(\):/);
-  assert.match(src, /def do_POST\(self\):\s*\n\s*if not self\._authorized\(\):/);
-  assert.doesNotMatch(src, /Access-Control-Allow-Origin/);
-  assert.match(src, /HTTPServer\(\("127\.0\.0\.1"/);
+test('MT5 integration is fully removed from code and config', () => {
+  for (const f of ['api/mt5.js', 'api/mt5-sync.js', 'mt5_bridge/coinexx_sync.py', 'src/lib/mt5Bridge.ts', 'src/hooks/useMT5.ts']) {
+    assert.ok(!existsSync(f), `${f} still exists`);
+  }
+  const code = files.filter((f) => /^(src|api)\//.test(f) || ['vercel.json', 'vite.config.js', '.env.example', '.github/workflows/scheduled-jobs.yml'].includes(f));
+  const hits = code.filter((f) => /useMT5|mt5Bridge|\/api\/mt5|MT5_API_KEY|MT5_BRIDGE_URL|BRIDGE_API_KEY/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(hits, []);
+});
+test('Kling setup check is free and the paid e2e test is opt-in', () => {
+  const ugc = readFileSync('src/lib/ugcApi.ts', 'utf8');
+  const fn = ugc.slice(ugc.indexOf('export async function isKlingConfigured'));
+  assert.match(fn.slice(0, 400), /action=config/);
+  assert.doesNotMatch(fn.slice(0, 400), /text2video/);
+  const e2e = readFileSync('scripts/e2e-test.js', 'utf8');
+  assert.match(e2e, /RUN_PAID_KLING_TEST !== '1'/);
 });

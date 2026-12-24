@@ -491,19 +491,16 @@ export async function generateAndSaveCreative(opts: {
   }
 }
 
-// ─── Quick-check: is Kling API configured? ───────────────────────────────────
+// ─── Configuration check (free) ──────────────────────────────────────────────
+// Asks the server whether Kling keys are set. It never starts a generation, so it costs
+// nothing and is safe on dashboard load. `true` means "configured", not "generation tested":
+// only a real generation (createTextToVideoTask) proves Kling works end to end.
 export async function isKlingConfigured(): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/kling?action=text2video`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
-      body: JSON.stringify({ prompt: 'test', action: 'text2video' }),
-    })
-    // 400 = missing prompt (but API is reachable + configured)
-    // 500 with "not configured" = missing keys
-    if (res.status === 400) return true
+    const res = await fetch(`${API_BASE}/api/kling?action=config`, { headers: await authHeaders() })
+    if (!res.ok) return false
     const data = await res.json()
-    return !data.error?.includes('not configured')
+    return data.configured === true
   } catch {
     return false
   }

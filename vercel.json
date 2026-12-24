@@ -29,10 +29,6 @@
       "memory": 512,
       "maxDuration": 60
     },
-    "api/mt5-sync.js": {
-      "memory": 512,
-      "maxDuration": 60
-    },
     "api/distribute.js": {
       "memory": 512,
       "maxDuration": 30
@@ -47,10 +43,6 @@
     }
   },
   "crons": [
-    {
-      "path": "/api/mt5-sync",
-      "schedule": "0 5 * * *"
-    },
     {
       "path": "/api/process-queue",
       "schedule": "15 5 * * *"

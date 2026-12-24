@@ -1,5 +1,5 @@
 /**
- * Shared-secret check for scheduled-job routes (/api/mt5-sync, /api/process-queue,
+ * Shared-secret check for scheduled-job routes (/api/process-queue,
  * /api/revenue-sync).
  *
  * Callers must send `Authorization: Bearer <CRON_SECRET>`. Vercel Cron sends exactly this

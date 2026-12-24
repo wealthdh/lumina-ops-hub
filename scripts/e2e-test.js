@@ -1,10 +1,11 @@
 /**
  * Lumina Ops Hub — End-to-End Integration Test
  *
- * Tests the full pipeline: Kling → Supabase → Twitter → Stripe
+ * Tests the pipeline: Kling (config, or paid generation on opt-in) → Supabase → Twitter → Stripe
  *
  * Usage:
- *   node scripts/e2e-test.js
+ *   node scripts/e2e-test.js                       (free: Kling config check only)
+ *   RUN_PAID_KLING_TEST=1 node scripts/e2e-test.js (also runs one PAID Kling generation)
  *
  * Required env vars:
  *   SUPABASE_URL, SUPABASE_SERVICE_KEY
@@ -36,9 +37,11 @@ function record(name, status, detail = '') {
 async function fetchJSON(path, options = {}) {
   const url = `${BASE}${path}`;
   log('FETCH', `${options.method || 'GET'} ${url}`);
+  // Admin-only routes accept the x-admin-secret header when ADMIN_API_SECRET is set.
+  const adminHeader = process.env.ADMIN_API_SECRET ? { 'x-admin-secret': process.env.ADMIN_API_SECRET } : {};
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...options.headers },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...adminHeader, ...options.headers },
   });
   const text = await res.text();
   try { return { ok: res.ok, status: res.status, data: JSON.parse(text) }; }
@@ -47,7 +50,17 @@ async function fetchJSON(path, options = {}) {
 
 // ─── TEST 1: Kling Video Generation ───────────────────────────────
 async function testKling() {
-  log('KLING', 'Starting text2video generation test...');
+  // A real text2video call is a PAID generation. It runs only when RUN_PAID_KLING_TEST=1.
+  // Otherwise this test only checks configuration (free) and reports it as such.
+  if (process.env.RUN_PAID_KLING_TEST !== '1') {
+    const cfg = await fetchJSON('/api/kling?action=config');
+    log('KLING', cfg.ok && cfg.data?.configured
+      ? 'Configured (keys present). Generation NOT tested - set RUN_PAID_KLING_TEST=1 to run a paid test.'
+      : `Configuration check failed (HTTP ${cfg.status}).`);
+    results.skipped++;
+    return null;
+  }
+  log('KLING', 'Starting PAID text2video generation test...');
   const res = await fetchJSON('/api/kling?action=text2video', {
     method: 'POST',
     body: JSON.stringify({
@@ -156,17 +169,6 @@ async function testStripe() {
   }
 }
 
-// ─── TEST 5: MT5 Sync ────────────────────────────────────────────
-async function testMT5() {
-  const res = await fetchJSON('/api/mt5-sync');
-  if (res.ok) {
-    record('MT5 Sync', 'passed', `Synced: ${JSON.stringify(res.data).slice(0, 150)}`);
-  } else if (res.status === 500) {
-    record('MT5 Sync', 'skipped', 'No MT5 data yet — populate mt5_trades table first');
-  } else {
-    record('MT5 Sync', 'failed', `HTTP ${res.status}: ${JSON.stringify(res.data).slice(0, 200)}`);
-  }
-}
 
 // ─── MAIN ─────────────────────────────────────────────────────────
 async function main() {
@@ -179,7 +181,6 @@ async function main() {
   await testSupabase(klingResult?.taskId);
   await testDistribution();
   await testStripe();
-  await testMT5();
 
   console.log('\n' + '═'.repeat(60));
   console.log('  RESULTS');

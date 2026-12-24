@@ -1,4 +1,66 @@
+# HANDOFF: remove MT5 integration and stop paid Kling checks (PR #3)
+
+Branch: `chore/remove-mt5`, stacked on PR #2 (`fix/route-auth`), which is stacked on PR #1.
+Status: **not merged, not deployed.** Merge order: PR #1, PR #2, then this one.
+
+## What changed
+1. **MT5 removed** (code only; database tables and rows, and git history, are untouched):
+   - Deleted `api/mt5.js` (proxy), `api/mt5-sync.js` (scheduled sync), `api/_lib/edge-admin.js`,
+     `mt5_bridge/` (Python bridge and its dependencies), `src/lib/mt5Bridge.ts`,
+     `src/hooks/useMT5.ts`, `src/components/EdgeHarmonizer.tsx` (Polymarket-vs-MT5 hedging tool),
+     and two unused files (`src/components/LuminaAlpha.tsx`, `src/hooks/useEdgeHarmonizerEngine.ts`).
+   - Dashboard: MT5 equity card, live positions table, account footer and ticker items removed
+     from Ops Hub; sidebar panel now shows active jobs only; MT5 section removed from Settings;
+     MT5 lines removed from the daily briefing; "MT5 Trade" removed from manual income entry
+     (old `mt5` income rows still display); MT5 realtime subscription and margin alert removed.
+   - The "Twin-Engine" tab is now "Polymarket Markets": the same live Polymarket list, without the
+     MT5 half, Mirror Edge or the hard-coded demo arbitrage banner. Polymarket code is unchanged.
+   - `vercel.json` and the GitHub Actions scheduler no longer run `mt5-sync`; the Vite dev proxy
+     and all MT5 env vars are gone from `.env.example`, `README.md`, `DEPLOYMENT.md` and the
+     health-check script.
+2. **Video and posting routes** stay admin-only (from PR #2); `distribute` still accepts the
+   scheduler secret so the queue job can post.
+3. **No paid Kling calls on checks:**
+   - New `GET /api/kling?action=config` (admin only) reports whether Kling keys are set and never
+     calls Kling: `{ configured, check: "keys_present", generationTested: false }`.
+   - `isKlingConfigured()` in the dashboard uses it instead of sending a real "test" generation.
+     It means "configured", not "generation tested".
+   - `scripts/e2e-test.js` only runs the config check unless `RUN_PAID_KLING_TEST=1` is set; then it
+     runs one clearly labelled paid generation. Its MT5 test was removed.
+   - Paid generation still happens only where intended: `process-queue` for queued creatives, and
+     when you press generate in the dashboard.
+4. **Cleanup:** removed six unused npm packages (`framer-motion`, `react-router-dom`,
+   `@stripe/stripe-js`, `date-fns`, `axios`, `socket.io-client`) and stray `vite.config` temp files.
+
+## Verification
+- `npm run test:security`: **53 tests, all passing** (MT5 tests replaced by checks that no MT5
+  code or config remains and that the Kling check is free).
+- `tsc --noEmit`: 0 errors. `vite build`: passes.
+
+## Found, not changed
+- `process-queue` signs Kling requests with the `jose` package, which is not installed, so the
+  queue job always falls back to a placeholder video and still marks the creative posted. Adding
+  `jose` would start real, paid generations on every queued creative, so it was left for your call.
+
+## Settings after deploy
+- Delete from Vercel (no longer read): `VITE_MT5_API_KEY`, `VITE_MT5_BRIDGE_URL`,
+  `VITE_MT5_ACCOUNT_ID`, `MT5_API_KEY`, `MT5_BRIDGE_URL`.
+- Trading PC: stop and remove the MT5 bridge script and its `.env`.
+- Database: `mt5_accounts`, `mt5_trades`, `mt5_snapshots` and MT5 income rows are kept. The two
+  MT5 income write policies can stay (unused) or be dropped with the lines in
+  `supabase/migrations/20261224000000_phase2_security.rollback.sql`.
+
+## Deploy and rollback
+Deploy: after PR #1 and PR #2 are merged and deployed, merge this PR into `main`; when Vercel shows
+Ready, sign in and open Ops Hub, Polymarket Markets, UGC Swarm and Settings; then delete the MT5
+env vars above. Rollback: promote the previous Vercel deployment, then
+`git revert -m 1 <merge-sha>`. No database changes in this PR.
+
+---
+
 # HANDOFF: admin checks on the video, posting and MT5 proxy routes (PR #2)
+
+(The MT5 proxy parts of this section are superseded by PR #3, which removes MT5.)
 
 Branch: `fix/route-auth`, stacked on PR #1 (`fix/stripe-route-admin-auth`). Status: **not merged,
 not deployed.** Merge PR #1 first, then this one. Everything below the line is PR #1's handoff.

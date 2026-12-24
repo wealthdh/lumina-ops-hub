@@ -199,6 +199,14 @@ export default async function handler(req, res) {
   const auth = await requireAdmin(req, (t) => authClient.auth.getUser(t));
   if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
 
+  // Zero-cost configuration check: reports whether Kling keys are set. It never calls Kling,
+  // so it cannot start a paid generation. It does NOT prove a generation would succeed.
+  if ((req.query?.action || req.body?.action) === 'config' && req.method === 'GET') {
+    const ak = process.env.KLING_ACCESS_KEY || '';
+    const configured = !!ak && !!process.env.KLING_SECRET_KEY && ak !== 'your_kling_access_key_here';
+    return res.status(200).json({ configured, check: 'keys_present', generationTested: false });
+  }
+
   if (!process.env.KLING_ACCESS_KEY || !process.env.KLING_SECRET_KEY ||
       process.env.KLING_ACCESS_KEY === 'your_kling_access_key_here') {
     log('error', 'Kling keys not configured');

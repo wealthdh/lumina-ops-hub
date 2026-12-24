@@ -2,7 +2,6 @@ import React, { useState } from 'react'
 import {
   Settings as SettingsIcon,
   User,
-  Zap,
   Wallet,
   CreditCard,
   Bell,
@@ -14,8 +13,6 @@ import {
   Github,
   Copy,
   Check,
-  Eye,
-  EyeOff,
 } from 'lucide-react'
 import clsx from 'clsx'
 
@@ -34,8 +31,7 @@ interface NotificationSetting {
 }
 
 export default function Settings() {
-  const [activeSection, setActiveSection] = useState<'profile' | 'mt5' | 'wallet' | 'stripe' | 'notifications' | 'appearance' | 'api-keys' | 'data' | 'about'>('profile')
-  const [showApiKey, setShowApiKey] = useState(false)
+  const [activeSection, setActiveSection] = useState<'profile' | 'wallet' | 'stripe' | 'notifications' | 'appearance' | 'api-keys' | 'data' | 'about'>('profile')
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const [darkMode, setDarkMode] = useState(true)
   const [accentColor, setAccentColor] = useState('#06b6d4')
@@ -51,7 +47,6 @@ export default function Settings() {
   const apiKeys: Record<string, ApiKey> = {
     supabase: { name: 'Supabase', status: 'connected', masked: 'eyJhbGc...' },
     stripe: { name: 'Stripe', status: 'connected', masked: 'sk_live_51...' },
-    mt5: { name: 'MT5 Bridge', status: 'connected', masked: '****937685' },
     plaid: { name: 'Plaid', status: 'not-set' },
     gumroad: { name: 'Gumroad', status: 'not-set' },
     polymarket: { name: 'Polymarket', status: 'connected', masked: '0x7f...9557A7' },
@@ -125,7 +120,6 @@ export default function Settings() {
               <nav className="space-y-1 p-2">
                 {[
                   { id: 'profile', label: 'Profile', icon: User },
-                  { id: 'mt5', label: 'MT5 Connection', icon: Zap },
                   { id: 'wallet', label: 'Wallet', icon: Wallet },
                   { id: 'stripe', label: 'Stripe', icon: CreditCard },
                   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -191,54 +185,6 @@ export default function Settings() {
                       <button className="btn-ghost px-4 py-2 text-sm">Upload Avatar</button>
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* MT5 Connection Section */}
-            {activeSection === 'mt5' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Zap className="w-5 h-5 text-lumina-pulse" />
-                    MT5 Connection
-                  </h2>
-                </div>
-                <div className="space-y-4">
-                  <div className="p-4 bg-lumina-bg border border-lumina-success/20 rounded-lg">
-                    <div className="flex items-center gap-2 mb-2">
-                      <div className="w-2 h-2 rounded-full bg-lumina-success" />
-                      <span className="text-sm font-medium text-lumina-success">Connected</span>
-                    </div>
-                    <p className="text-xs text-lumina-muted">MT5 Bridge is connected and live</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Account Number</label>
-                    <input
-                      type="text"
-                      value="#937685"
-                      className="w-full px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono focus:outline-none focus:border-lumina-pulse"
-                      disabled
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">API Key (masked)</label>
-                    <div className="flex gap-2">
-                      <input
-                        type={showApiKey ? 'text' : 'password'}
-                        value="sk_live_••••••••••••••••••••••••••••••••"
-                        className="flex-1 px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono focus:outline-none focus:border-lumina-pulse"
-                        disabled
-                      />
-                      <button
-                        onClick={() => setShowApiKey(!showApiKey)}
-                        className="p-2 text-lumina-dim hover:text-lumina-text rounded-lg border border-lumina-border hover:bg-lumina-surface"
-                      >
-                        {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <button className="btn-pulse w-full py-2 text-sm">Test Connection</button>
                 </div>
               </div>
             )}

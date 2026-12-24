@@ -10,7 +10,7 @@ name: Scheduled jobs
 
 on:
   schedule:
-    - cron: '*/15 * * * *'   # all three jobs every 15 min
+    - cron: '*/15 * * * *'   # process-queue + revenue-sync every 15 min
   workflow_dispatch: {}
 
 permissions:
@@ -45,7 +45,6 @@ jobs:
             [ "$code" -ge 200 ] && [ "$code" -lt 400 ] || failed=1
           }
           failed=0
-          call /api/mt5-sync 70
           call /api/process-queue 310
           # revenue-sync runs on every run, not only at the top of the hour, so a late or
           # skipped scheduled run never skips it. It re-reads the last 24 hours of Stripe
