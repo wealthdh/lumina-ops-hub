@@ -73,24 +73,83 @@ MT5 bridge PC (`mt5_bridge/.env`, never committed): `MT5_LOGIN`, `MT5_PASSWORD`,
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `BRIDGE_EMAIL`, `BRIDGE_PASSWORD`.
 
 ## Tests
-`npm run test:security` (Node 22): **37 tests, all passing** (Dec 24 rerun). Covers the admin check (401/403,
+`npm run test:security` (Node 22): **40 tests, all passing** (Dec 24 final rerun). Covers the admin check (401/403,
 zero Stripe calls, fail-closed), the cron secret (missing/wrong/right, fail-closed, no wildcard
 CORS on all three job routes), and repo hygiene (no committed JWT keys, no hardcoded bridge
 passwords, daily Vercel crons, workflow uses the secret with read-only permissions, no sign-up
 link, migrations present, scheduler never logs response bodies, revenue sync runs on every
-scheduler run and paginates). `vite build` passes.
+scheduler run and paginates, atomic queue claim, scheduler timeouts fit the job limit, local MT5
+bridge requires a key). `vite build` passes.
 
-## Rollback
-- Code: revert the PR's commits (or redeploy the previous Vercel production deployment).
-- Database: run `supabase/migrations/20261224000000_phase2_security.rollback.sql` in the SQL
-  editor (it also lists the two statements that undo the MT5 income policy). It restores the
-  previous policies, function grants and bucket settings. The admin allowlist table stays.
-- Sign-ups: Supabase > Authentication > Sign In / Providers > "Allow new users to sign up".
-- Schedule: disable the GitHub workflow (Actions > Scheduled jobs > Disable) and restore the old
-  `vercel.json` cron strings only on a Pro plan.
-- Cron secret: unsetting `CRON_SECRET` makes the jobs return 503; it does not reopen them.
+## Final review (Dec 24)
+1. **Production blockers in this PR:** none in the code. Before merging, the three settings below
+   must exist, or every scheduled job returns 503 and the Stripe admin route refuses everyone.
+   Other existing Vercel env vars (Stripe, Supabase service key, Kling, social APIs) could not be
+   listed from here; they are unchanged by this PR.
+2. **Tests:** `npm run test:security`: **40 tests, all passing**; `vite build` passes.
+3. **GitHub Actions schedule:** valid `*/15` cron; runs only from `main` (the default branch), so
+   it starts after merge; `permissions: contents: read`; no third-party actions (no supply-chain
+   pins needed); secret only read from `secrets.CRON_SECRET`; only route + HTTP status logged;
+   `concurrency` group allows one run at a time (a late run waits, never overlaps); per-call
+   timeouts (70s/310s/70s) fit inside the 10-minute job limit; a missing secret or any non-2xx/3xx
+   response fails the run, so GitHub emails the owner. GitHub may delay runs by several minutes
+   and pauses schedules after 60 days with no repo activity.
+4. **Credentials and permissions:** only the MT5 password (changed by the owner on Dec 24) and the
+   public Supabase anon key were ever committed. Database: RLS on every public table; the only
+   open read policies are the public product and market lists; no privileged function is callable
+   without sign-in; one public bucket (generated videos, server upload only). Some older API
+   routes still need hardening; the list is in the owner's private notes, not in this public repo.
+5. **Stripe admin check:** verified. Session token checked with Supabase, then the user id/email
+   must be on the allowlist; optional script secret uses a constant-time compare; refuses everyone
+   when unconfigured; no wildcard CORS; runs before any Stripe call. Prefer `ADMIN_USER_IDS` over
+   `ADMIN_EMAILS`.
+6. **MT5 bridge:** credentials only in `mt5_bridge/.env`; signs in as the owner (RLS applies).
+   New in this review: the local REST bridge now requires `BRIDGE_API_KEY` in an `X-LP-Api-Key`
+   header on every request and no longer sends `Access-Control-Allow-Origin: *`, so web pages open
+   on the trading PC cannot call it. Remaining setup is in the deploy steps below.
+7. **Double execution:** `process-queue` now claims a creative atomically (only the run whose
+   update moves it from `queued` returns it; others stop), so one creative is never generated or
+   posted twice. `revenue-sync` is protected by the unique index on `income_entries.reference_id`
+   (verified in the database). `mt5-sync` recomputes totals and overwrites them, so repeats are
+   harmless. GitHub runs cannot overlap each other; the daily Vercel fallback crons can overlap a
+   GitHub run and are safe for the same reasons.
+
+## Exact deployment procedure
+1. Generate one value locally (for example `openssl rand -hex 32`). Do not paste it anywhere else.
+2. Vercel > lumina-ops-hub > Settings > Environment Variables, for Production and Preview:
+   `CRON_SECRET` = that value; `ADMIN_USER_IDS` = the owner's Supabase user id.
+3. GitHub > wealthdh/lumina-ops-hub > Settings > Secrets and variables > Actions >
+   New repository secret: `CRON_SECRET` = the same value.
+4. Check Actions are enabled: GitHub > Settings > Actions > General > "Allow all actions".
+5. Merge PR #1 into `main` (squash or merge commit). Vercel builds and deploys production from
+   `main` automatically.
+6. When the deployment shows Ready: GitHub > Actions > Scheduled jobs > Run workflow. All three
+   lines must show HTTP 200. Then open the dashboard, sign in, and use "Initialize store" once to
+   confirm the admin route accepts you.
+7. Trading PC: `git pull`, `pip install MetaTrader5 supabase python-dotenv`, copy
+   `mt5_bridge/.env.example` to `mt5_bridge/.env`, fill in every value (new MT5 password,
+   Supabase URL + anon key, Ops Hub login, a new `BRIDGE_API_KEY`), run
+   `python coinexx_sync.py --test`, then start it normally. If the Vercel `/api/mt5` proxy should
+   reach the bridge, set the same key as `MT5_API_KEY` in Vercel.
+8. Next morning: check the Actions run history (runs every 15 minutes, all green) and the
+   dashboard's revenue and MT5 figures.
+
+## Rollback procedure
+- **App code:** Vercel > Deployments > previous production deployment > "Promote to Production"
+  (instant), then revert the merge commit on `main` (`git revert -m 1 <merge-sha>`) so the next
+  deploy matches.
+- **Scheduler:** GitHub > Actions > Scheduled jobs > "..." > Disable workflow. The daily Vercel
+  crons keep running.
+- **Database:** run `supabase/migrations/20261224000000_phase2_security.rollback.sql` in the SQL
+  editor, plus the two `drop policy` lines it lists for the MT5 income policy. This restores the
+  previous policies, function grants and bucket settings (the admin allowlist table stays).
+  Only do this if something the owner needs is blocked: it reopens the old exposure.
+- **Sign-ups:** Supabase > Authentication > Sign In / Providers > "Allow new users to sign up".
+- **Settings:** removing `CRON_SECRET` makes the jobs return 503 (they do not reopen);
+  removing `ADMIN_USER_IDS` makes the Stripe admin route refuse everyone.
+- **MT5 bridge:** run the previous version of `coinexx_sync.py` only after putting credentials
+  back in a local `.env`; never commit them.
 
 ## Deploy status / blockers
-Nothing merged or deployed to production. Before merging: set `CRON_SECRET` (Vercel + GitHub) and
-`ADMIN_USER_IDS` (Vercel). The MT5 bridge needs its `.env` filled in on the trading PC before it
-can sync again. Further audit notes are kept in the owner's private handoff, not in this repo.
+Nothing merged or deployed to production. Remaining steps for the owner: the three settings,
+then the merge and the steps above. Further audit notes are kept in the owner's private handoff.

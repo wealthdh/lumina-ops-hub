@@ -51,3 +51,17 @@ test('revenue sync does not depend on the run starting at the top of the hour', 
   assert.match(src, /for await \(const charge of stripe\.charges\.list/);
   assert.match(src, /reference_id/);
 });
+test('scheduler client timeouts fit inside the job timeout', () => {
+  const wf = readFileSync('.github/workflows/scheduled-jobs.yml', 'utf8');
+  const jobMin = Number(/timeout-minutes:\s*(\d+)/.exec(wf)[1]);
+  const total = [...wf.matchAll(/^\s+call \/api\/[\w-]+ (\d+)/gm)].reduce((a, m) => a + Number(m[1]), 0);
+  assert.ok(total > 0 && total < jobMin * 60, `${total}s of calls vs ${jobMin} min job`);
+});
+test('local MT5 bridge requires a key and sends no wildcard CORS', () => {
+  const src = readFileSync('mt5_bridge/coinexx_sync.py', 'utf8');
+  assert.match(src, /hmac\.compare_digest\(provided, BRIDGE_API_KEY\)/);
+  assert.match(src, /def do_GET\(self\):\s*\n\s*if not self\._authorized\(\):/);
+  assert.match(src, /def do_POST\(self\):\s*\n\s*if not self\._authorized\(\):/);
+  assert.doesNotMatch(src, /Access-Control-Allow-Origin/);
+  assert.match(src, /HTTPServer\(\("127\.0\.0\.1"/);
+});

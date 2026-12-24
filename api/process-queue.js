@@ -98,11 +98,19 @@ export default async function handler(req, res) {
   log('info', `Processing creative ${queued.id}`, { title: queued.title })
 
   // ── 4. Mark as processing (testing) ─────────────────────────────────────
-  await supabase
+  // Atomic claim: only the run whose update actually changes the row from 'queued' goes on.
+  // A second run that picked the same creative gets no row back and stops, so a creative is
+  // never generated or posted twice even if two scheduler runs overlap.
+  const { data: claimed, error: claimErr } = await supabase
     .from('ugc_creatives')
     .update({ status: 'testing' })
     .eq('id', queued.id)
-    .eq('status', 'queued') // optimistic lock
+    .eq('status', 'queued')
+    .select('id')
+  if (claimErr || !claimed || claimed.length === 0) {
+    log('info', `Creative ${queued.id} already claimed by another run — skipping`)
+    return res.status(200).json({ skipped: true, reason: 'already_claimed' })
+  }
 
   // ── 5. Generate video via Kling (or use placeholder in dev/no-key mode) ──
   let videoUrl = null

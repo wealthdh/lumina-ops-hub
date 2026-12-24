@@ -36,17 +36,19 @@ jobs:
           set -u
           # Only the route and HTTP status are logged. Response bodies are discarded so no
           # operational data ever appears in the public Actions logs.
+          # $1 = route, $2 = client timeout in seconds (just above the route's Vercel maxDuration),
+          # so all three calls always finish inside the job's 10-minute limit.
           call() {
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 290 \
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$2" \
               -H "Authorization: Bearer ${CRON_SECRET}" "${BASE_URL}$1" 2>/dev/null) || code=000
             echo "$1 -> HTTP $code"
             [ "$code" -ge 200 ] && [ "$code" -lt 400 ] || failed=1
           }
           failed=0
-          call /api/mt5-sync
-          call /api/process-queue
+          call /api/mt5-sync 70
+          call /api/process-queue 310
           # revenue-sync runs on every run, not only at the top of the hour, so a late or
           # skipped scheduled run never skips it. It re-reads the last 24 hours of Stripe
           # charges and skips ones already recorded, so repeated runs are safe.
-          call /api/revenue-sync
+          call /api/revenue-sync 70
           exit $failed

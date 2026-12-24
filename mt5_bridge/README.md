@@ -24,6 +24,8 @@ never reaches GitHub. Never write passwords or keys into `coinexx_sync.py` itsel
 - `MT5_LOGIN` / `MT5_PASSWORD` / `MT5_SERVER`: leave `MT5_LOGIN=0` to use the account already
   open in the MT5 terminal (then no MT5 password is needed).
 - `SUPABASE_URL` / `SUPABASE_ANON_KEY`: from Supabase, Project Settings > API.
+- `BRIDGE_API_KEY`: a long random value. Every call to the local REST bridge
+  (`http://127.0.0.1:8080`) must send it in the `X-LP-Api-Key` header, otherwise it is refused.
 - `BRIDGE_EMAIL` / `BRIDGE_PASSWORD`: your Ops Hub dashboard login. The bridge signs in as you,
   so database security rules apply and no service key is ever stored on this PC.
 

@@ -21,6 +21,7 @@ This script:
   5. Also starts the REST bridge on port 8080 (optional)
 """
 
+import hmac
 import os
 import sys
 import time
@@ -82,6 +83,10 @@ SUPABASE_ANON_KEY = _require_env("SUPABASE_ANON_KEY")
 BRIDGE_EMAIL      = _require_env("BRIDGE_EMAIL")
 BRIDGE_PASSWORD   = _require_env("BRIDGE_PASSWORD")
 USER_ID           = ""   # filled in from the signed-in session at startup
+
+# Key required on every request to the local REST bridge (header X-LP-Api-Key). Without it the
+# bridge refuses all requests, so no web page or other program can place or close trades.
+BRIDGE_API_KEY    = os.environ.get("BRIDGE_API_KEY", "").strip()
 
 # Bridge REST server (matches the Vite proxy target)
 BRIDGE_PORT  = 8080
@@ -343,7 +348,20 @@ class MT5Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass   # suppress default HTTP logs
 
+    def _authorized(self) -> bool:
+        """Constant-time check of the X-LP-Api-Key header against BRIDGE_API_KEY."""
+        provided = self.headers.get("X-LP-Api-Key", "")
+        if not BRIDGE_API_KEY or not hmac.compare_digest(provided, BRIDGE_API_KEY):
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"error":"unauthorized"}')
+            return False
+        return True
+
     def do_GET(self):
+        if not self._authorized():
+            return
         parsed = urlparse(self.path)
         path   = parsed.path.rstrip("/")
 
@@ -363,6 +381,8 @@ class MT5Handler(BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
+        if not self._authorized():
+            return
         length = int(self.headers.get("Content-Length", 0))
         body   = json.loads(self.rfile.read(length) or b"{}")
         path   = self.path.rstrip("/")
@@ -385,7 +405,7 @@ class MT5Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", len(payload))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # No CORS header: browsers may not call this bridge from web pages.
         self.end_headers()
         self.wfile.write(payload)
 
@@ -487,6 +507,8 @@ class MT5Handler(BaseHTTPRequestHandler):
 
 
 def run_rest_bridge():
+    if not BRIDGE_API_KEY:
+        log.warning("BRIDGE_API_KEY is not set: the REST bridge will refuse every request.")
     server = HTTPServer(("127.0.0.1", BRIDGE_PORT), MT5Handler)
     log.info(f"✓ MT5 REST bridge running on http://localhost:{BRIDGE_PORT}")
     server.serve_forever()
