@@ -1,6 +1,6 @@
 # HANDOFF: Ops Hub job list swap, X Income overlap removed (PR #4 update, Dec 28, 2026)
 
-Branch: `fix/full-audit` (draft PR #4). Status: **not merged, not deployed, database file not run.**
+Branch: `fix/full-audit` (draft PR #4). Status: **not merged, not deployed. Database change RUN on Dec 28, 2026 at about 20:45 UTC on the owner's yes.**
 Owner's ask: take the five ideas that overlap his separate X Income command center out of the
 Ops Hub, so the two command centers never mix. Layout and tab styling are unchanged.
 
@@ -21,11 +21,12 @@ Ops Hub, so the two command centers never mix. Layout and tab styling are unchan
   menu, so Codex can decide whether to delete them.
 - **Job grid** (`src/components/OpsHub.tsx`): jobs with status `killed` are hidden from the grid
   with an "N retired hidden" note. Money totals still include every job.
-- **Database (written, not run):** `supabase/migrations/20261228000100_ops_jobs_swap_x_income_overlap.sql`
-  marks the five overlapping jobs `killed` (keeps their income and tasks) and adds the six new jobs as
-  `pending` for each user. Rollback file alongside. The Ops Hub database is shared with the live
-  site, so running it changes the live job list too: it needs the owner's yes. Until it runs, the
-  preview's job grid still shows the old database rows; the Agents tab shows the new list.
+- **Database (run Dec 28 on the owner's yes, in the Supabase SQL editor):**
+  `supabase/migrations/20261228000100_ops_jobs_swap_x_income_overlap.sql` marked the five overlapping
+  jobs `killed` (income and tasks kept; old statuses saved in `ops_jobs_swap_20261228`, RLS on) and
+  added the six new jobs as `pending`. Verified after: 5 killed, 6 pending, 5 active. The live site
+  shares this database, so its job list changed too. Rollback file alongside.
+  Still `active`: "Liquidity Sniper (MT5)" (retired in code since PR #3, not changed here).
 
 ## Bugs, env vars, secrets
 - No new env vars. No secrets added. No spending, posting, betting or trading anywhere.
@@ -37,7 +38,7 @@ Ops Hub, so the two command centers never mix. Layout and tab styling are unchan
 
 ## Deploy status / blockers
 - Preview only (Vercel builds this branch). Production untouched.
-- Blocked on: owner's yes to run the database file; Codex review before merge.
+- Blocked on: Codex review before merge.
 
 # HANDOFF: remove MT5 integration and stop paid Kling checks (PR #3)
 
