@@ -1,12 +1,26 @@
 /**
- * polymarket-trade — Automated Polymarket CLOB trading via Supabase Edge Function
+ * polymarket-trade — Polymarket helper via Supabase Edge Function
  *
- * Places small bets ($0.05-$1) on high-confidence prediction markets.
- * Profits are logged to income_entries and flow into the Ops Hub dashboard.
+ * Actions: scan (read public markets), balance (hot-wallet USDC/MATIC), bet (places a REAL
+ * order with the hot wallet), log_profit (records realised profit as income).
  *
- * Required Secrets:
+ * SAFETY (fail closed):
+ *   - Every action requires a signed-in user whose id is in ADMIN_USER_IDS. The anon key alone
+ *     is not enough. If ADMIN_USER_IDS is unset, every action is refused.
+ *   - `bet` is OFF unless POLYMARKET_TRADING_ENABLED=true is set as a function secret.
+ *   - `bet` requires `confirm: { market, side, amount }` that repeats the order's question,
+ *     side and size exactly (what the user saw and approved), and size <= POLYMARKET_MAX_BET_USDC
+ *     (default 1). Nothing in this function places a bet on a schedule or in a loop.
+ *   - NOTE: the order payload below is NOT a valid Polymarket CLOB order (the CLOB needs an
+ *     EIP-712 signed order and an L1 EIP-712 auth signature; use @polymarket/clob-client).
+ *     Expect Polymarket to reject it until that is implemented and reviewed.
+ *
+ * Secrets:
+ *   ADMIN_USER_IDS — comma-separated Supabase user ids allowed to call this function
  *   HOT_WALLET_PRIVATE_KEY — same key used for crypto cashouts (must have USDC on Polygon)
- *   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY — auto-injected
+ *   POLYMARKET_TRADING_ENABLED — must be exactly "true" for `bet` to run (default off)
+ *   POLYMARKET_MAX_BET_USDC — per-order cap in USDC (default 1)
+ *   SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY — auto-injected
  */
 import { serve }        from 'https://deno.land/std@0.177.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
@@ -24,16 +38,30 @@ const CHAIN_ID        = 137
 // USDC on Polygon (6 decimals)
 const USDC_POLYGON = '0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174'
 
-const USER_ID = '0ce62691-721c-4eba-bf3e-052731d9839b'
 const JOB_ID  = '47e07a86-e062-4c9b-bccb-23e2d2662297' // Polymarket Edge Trader
+
+function json(payload: unknown, status = 200) {
+  return new Response(JSON.stringify(payload), { status, headers: { ...CORS, 'Content-Type': 'application/json' } })
+}
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405)
 
-  const url = Deno.env.get('SUPABASE_URL')!
-  const svc = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-  const pk  = Deno.env.get('HOT_WALLET_PRIVATE_KEY') ?? ''
+  const url  = Deno.env.get('SUPABASE_URL')!
+  const anon = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+  const svc  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+  const pk   = Deno.env.get('HOT_WALLET_PRIVATE_KEY') ?? ''
   const admin = createClient(url, svc)
+
+  // ── Auth: signed-in admin only (fail closed) ──────────────────────────────
+  const adminIds = (Deno.env.get('ADMIN_USER_IDS') ?? '').split(',').map((v) => v.trim()).filter(Boolean)
+  const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  if (!token || token === anon) return json({ error: 'Unauthorized' }, 401)
+  const { data: { user }, error: authErr } = await admin.auth.getUser(token)
+  if (authErr || !user) return json({ error: 'Unauthorized' }, 401)
+  if (adminIds.length === 0 || !adminIds.includes(user.id)) return json({ error: 'Forbidden' }, 403)
+  const USER_ID = user.id
 
   try {
     const body = await req.json() as Record<string, unknown>
@@ -118,9 +146,25 @@ serve(async (req) => {
         token_id: string; price: number; size: number; side: string; question: string
       }
 
-      if (!token_id || !price || !size) {
-        return new Response(JSON.stringify({ error: 'Missing token_id, price, or size' }),
-          { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
+      // Kill switch: real-money orders are off unless explicitly enabled.
+      if (Deno.env.get('POLYMARKET_TRADING_ENABLED') !== 'true') {
+        return json({ error: 'Trading is disabled (POLYMARKET_TRADING_ENABLED is not "true"). No order was placed.' }, 403)
+      }
+      if (!pk || pk.length < 60) return json({ error: 'HOT_WALLET_PRIVATE_KEY not configured' }, 400)
+
+      if (!token_id || typeof price !== 'number' || typeof size !== 'number' || !question
+          || (side !== 'YES' && side !== 'NO')) {
+        return json({ error: 'Missing or invalid token_id, price, size, side (YES|NO) or question' }, 400)
+      }
+      if (!(price > 0 && price < 1)) return json({ error: 'price must be between 0 and 1' }, 400)
+      const maxBet = Number(Deno.env.get('POLYMARKET_MAX_BET_USDC') ?? '1')
+      if (!(size > 0) || !(size <= (Number.isFinite(maxBet) ? maxBet : 1))) {
+        return json({ error: `size must be > 0 and <= ${maxBet} USDC` }, 400)
+      }
+      // Explicit confirmation naming market, side and amount — must match the order exactly.
+      const confirm = body.confirm as { market?: unknown; side?: unknown; amount?: unknown } | undefined
+      if (!confirm || confirm.market !== question || confirm.side !== side || Number(confirm.amount) !== size) {
+        return json({ error: 'Confirmation required: confirm.market, confirm.side and confirm.amount must match the order. No order was placed.' }, 400)
       }
 
       // Derive API credentials from wallet
@@ -154,7 +198,7 @@ serve(async (req) => {
         tokenID: token_id,
         price: price.toString(),
         size: size.toString(),
-        side: side === 'YES' ? 'BUY' : 'SELL',
+        side: 'BUY', // token_id names the outcome (YES or NO token); both are buys
         type: 'GTC', // Good til cancelled
       }
 
@@ -184,30 +228,24 @@ serve(async (req) => {
       })
       const orderResult = await orderRes.json()
 
-      // Log the bet as pending income
-      if (orderResult.orderID || orderResult.id) {
-        await admin.from('income_entries').insert({
-          user_id: USER_ID,
-          job_id: JOB_ID,
-          amount: 0, // Will be updated when position resolves
-          source: 'polymarket',
-          description: `Polymarket bet: ${question?.substring(0, 80)} @ ${price} (${side}) $${size}`,
-          reference_id: `poly-${orderResult.orderID || orderResult.id}`,
-          entry_date: new Date().toISOString().slice(0, 10),
-        })
-      }
+      // A placed order is not income (and income_entries.amount must be > 0); record
+      // realised profit later with action=log_profit.
+      const placed = Boolean(orderRes.ok && (orderResult.orderID || orderResult.id))
 
-      return new Response(JSON.stringify({
-        success: true,
+      return json({
+        success: placed,
         order: orderResult,
         bet: { question, price, size, side, token_id },
-      }), { headers: { ...CORS, 'Content-Type': 'application/json' } })
+      }, placed ? 200 : 502)
     }
 
     // ─── LOG_PROFIT: Record resolved bet profit ────────────────────────
     if (action === 'log_profit') {
       const { amount, description, reference_id } = body as {
         amount: number; description: string; reference_id: string
+      }
+      if (typeof amount !== 'number' || !(amount > 0) || amount > 100000) {
+        return json({ error: 'amount must be a positive number' }, 400)
       }
 
       const { data, error } = await admin.from('income_entries').insert({
@@ -230,7 +268,6 @@ serve(async (req) => {
       { status: 400, headers: { ...CORS, 'Content-Type': 'application/json' } })
 
   } catch (err) {
-    return new Response(JSON.stringify({ error: err.message }),
-      { status: 500, headers: { ...CORS, 'Content-Type': 'application/json' } })
+    return json({ error: err instanceof Error ? err.message : 'Internal error' }, 500)
   }
 })
