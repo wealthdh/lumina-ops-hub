@@ -8,6 +8,13 @@
  *  - Retries: error creatives with retry_count < 3 are retried after delay
  *  - Monetization: every creative gets a product CTA injected before saving
  *  - No burst processing — max 1 concurrent Kling request at any time
+ *
+ * SAFETY (Dec 2026):
+ *  - Never starts on page load: only startAutoRunner() (a button press that first shows a
+ *    confirm dialog naming the cost) starts it. Every tick then spends Kling credits.
+ *  - Auto-posting to X is OFF by default (autoPost: false). With it off, finished videos are
+ *    set to 'ready_to_post' and wait for a person to press "Post to X".
+ *  - A creative without a real video is never posted (generateAndSaveCreative throws).
  */
 
 import { supabase } from './supabase'
@@ -39,6 +46,7 @@ export interface AutoRunnerState {
   log: Array<{ ts: string; msg: string; level: 'info' | 'error' | 'success' | 'warn' }>
   dailyGoal: number
   currentlyProcessing: string | null // creative ID being processed right now
+  autoPost: boolean // post finished videos to X without a click (default false)
 }
 
 interface Template {
@@ -52,6 +60,8 @@ interface RunnerOptions {
   intervalMs: number
   dailyGoal: number
   onUpdate: (state: AutoRunnerState) => void
+  /** Post each finished video to X automatically. Defaults to false (manual "Post to X"). */
+  autoPost?: boolean
 }
 
 // ─── Template Library ────────────────────────────────────────────────────────
@@ -115,9 +125,11 @@ let globalState: AutoRunnerState = {
   log: [],
   dailyGoal: 50,
   currentlyProcessing: null,
+  autoPost: false,
 }
 
 let tickIntervalId: ReturnType<typeof setInterval> | null = null
+let currentIntervalMs = 900_000
 let isProcessing = false // prevent concurrent processing
 let lastResetDate = new Date().toDateString()
 
@@ -160,7 +172,7 @@ export async function getTodayStats() {
     globalState.todayGenerated = all.length
     globalState.todayReady     = all.filter(d => d.status === 'ready').length
     globalState.todayPosted    = all.filter(d => d.status === 'posted').length
-    globalState.todayErrors    = all.filter(d => d.status === 'error').length
+    globalState.todayErrors    = all.filter(d => d.status === 'failed' || d.status === 'failed_post').length
     globalState.queuedCount    = all.filter(d => d.status === 'queued').length
 
     return globalState
@@ -267,6 +279,19 @@ async function processNextQueued(onUpdate: (state: AutoRunnerState) => void): Pr
   if (error) { log(`Queue fetch error: ${error.message}`, 'error'); return false }
   if (!queued) return false // nothing to process
 
+  // Atomic claim (same as the server's process-queue job): only go on if this update moved the
+  // row out of 'queued', so the server job and this tab never pay for the same video twice.
+  const { data: claimed, error: claimErr } = await supabase
+    .from('ugc_creatives')
+    .update({ status: 'testing', updated_at: new Date().toISOString() })
+    .eq('id', queued.id)
+    .eq('status', 'queued')
+    .select('id')
+  if (claimErr || !claimed || claimed.length === 0) {
+    log(`Creative ${queued.id.slice(0, 8)} already claimed elsewhere — skipping`, 'warn')
+    return false
+  }
+
   isProcessing = true
   globalState.currentlyProcessing = queued.id
   onUpdate(globalState)
@@ -291,6 +316,14 @@ async function processNextQueued(onUpdate: (state: AutoRunnerState) => void): Pr
     log(`Ready: ${queued.id}`, 'success')
     onUpdate(globalState)
 
+    // Auto-post is off unless the person turned it on: leave the video for a manual "Post to X".
+    if (!globalState.autoPost) {
+      await updateCreativeStatus(queued.id, 'ready_to_post')
+      log(`Waiting for manual post: ${queued.id}`, 'info')
+      onUpdate(globalState)
+      return true
+    }
+
     // Try to post to Twitter/X — STRICT: only mark posted on real success
     try {
       const result = await postToTwitter(queued.id)
@@ -310,7 +343,7 @@ async function processNextQueued(onUpdate: (state: AutoRunnerState) => void): Pr
         await supabase.from('ugc_creatives')
           .update({
             status: 'failed_post',
-            error_message: result.error ?? 'Twitter post failed',
+            error_reason: result.error ?? 'Twitter post failed',
           })
           .eq('id', queued.id)
       }
@@ -321,7 +354,7 @@ async function processNextQueued(onUpdate: (state: AutoRunnerState) => void): Pr
       await supabase.from('ugc_creatives')
         .update({
           status: 'failed_post',
-          error_message: twitterErrMsg,
+          error_reason: twitterErrMsg,
         })
         .eq('id', queued.id)
     }
@@ -379,9 +412,9 @@ async function fixStuckCreatives(): Promise<void> {
       .lt('updated_at', threeMinAgo)
 
     for (const row of stale || []) {
-      const newStatus = (row.retry_count || 0) < 3 ? 'queued' : 'error'
+      const newStatus = (row.retry_count || 0) < 3 ? 'queued' : 'failed'
       await updateCreativeStatus(row.id, newStatus, { error_reason: 'Processing timeout' })
-      log(`FAILSAFE: stale creative ${row.id.slice(0, 8)} → ${newStatus}`, newStatus === 'error' ? 'error' : 'warn')
+      log(`FAILSAFE: stale creative ${row.id.slice(0, 8)} → ${newStatus}`, newStatus === 'failed' ? 'error' : 'warn')
     }
   } catch {
     // silently ignore failsafe errors
@@ -394,11 +427,12 @@ async function retryErroredCreatives(): Promise<void> {
   try {
     const tenMinAgo = new Date(Date.now() - 600_000).toISOString()
 
-    // Find error creatives with retry_count < 3, not recently updated
+    // Find failed creatives with retry_count < 3, not recently updated ('failed' is the
+    // database's error status; 'error' is rejected by its status check)
     const { data: errored } = await supabase
       .from('ugc_creatives')
       .select('id, retry_count, title')
-      .eq('status', 'error')
+      .eq('status', 'failed')
       .lt('retry_count', 3)
       .lt('updated_at', tenMinAgo)
       .order('updated_at', { ascending: true })
@@ -454,7 +488,7 @@ async function tick(onUpdate: (state: AutoRunnerState) => void): Promise<void> {
 
   globalState.cycleCount += 1
   globalState.lastCycleAt = new Date().toISOString()
-  globalState.nextCycleAt = new Date(Date.now() + 900_000).toISOString()
+  globalState.nextCycleAt = new Date(Date.now() + currentIntervalMs).toISOString()
 
   log(`Tick ${globalState.cycleCount}`, 'info')
 
@@ -516,11 +550,13 @@ export function startAutoRunner(opts: RunnerOptions): AutoRunnerController {
 
   globalState.running = true
   globalState.dailyGoal = opts.dailyGoal
+  globalState.autoPost = opts.autoPost === true
+  currentIntervalMs = opts.intervalMs
   globalState.cycleCount = 0
   globalState.log = []
 
   getTodayStats().then(() => opts.onUpdate(globalState))
-  log(`Queue runner started — interval: ${opts.intervalMs / 1000}s, goal: ${opts.dailyGoal}/day`, 'success')
+  log(`Queue runner started — interval: ${opts.intervalMs / 1000}s, goal: ${opts.dailyGoal}/day, auto-post to X: ${globalState.autoPost ? 'ON' : 'off'}`, 'success')
 
   // Run first tick immediately
   tick(opts.onUpdate).catch(err =>
@@ -561,7 +597,7 @@ export function resetAutoRunnerState(): void {
     running: false, cycleCount: 0,
     todayGenerated: 0, todayReady: 0, todayPosted: 0, todayErrors: 0, queuedCount: 0,
     lastCycleAt: null, nextCycleAt: null, rateLimitedUntil: null,
-    log: [], dailyGoal: 50, currentlyProcessing: null,
+    log: [], dailyGoal: 50, currentlyProcessing: null, autoPost: false,
   }
   lastResetDate = new Date().toDateString()
 }
