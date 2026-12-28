@@ -251,7 +251,18 @@ function SetPasswordScreen({ onDone }: { onDone: () => void }) {
     setLoading(true)
     try {
       const { error } = await supabase.auth.updateUser({ password })
-      if (error) throw error
+      if (error) {
+        // Supabase refuses a "new" password that matches the current one. That means the
+        // password typed here already works, so keep the person signed in instead of
+        // leaving them on this screen with an error they may not notice.
+        if ((error as { code?: string }).code === 'same_password' || /different from the old password/i.test(error.message)) {
+          window.alert('That is already your password, so nothing changed. Use it to sign in. You are signed in now.')
+          onDone()
+          return
+        }
+        throw error
+      }
+      window.alert('Password saved. Use it next time you sign in.')
       onDone()
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Could not set the password')
