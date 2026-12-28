@@ -19,8 +19,8 @@ const USDT_CONTRACT = '0x55d398326f99059fF775485246999027B3197955'
 interface WalletData {
   bnbBalance:   number
   usdtBalance:  number
-  bnbPriceUsd:  number
-  totalUsd:     number
+  bnbPriceUsd:  number | null   // null when the price could not be fetched
+  totalUsd:     number | null
   lastUpdated:  Date
 }
 
@@ -44,13 +44,14 @@ async function fetchWithTimeout(url: string, ms = 8_000): Promise<Response> {
   }
 }
 
-async function fetchBNBPrice(): Promise<number> {
+async function fetchBNBPrice(): Promise<number | null> {
+  // No made-up fallback price: an unknown price is shown as unknown.
   try {
     const r = await fetchWithTimeout('https://api.coingecko.com/api/v3/simple/price?ids=binancecoin&vs_currencies=usd')
     const d = await r.json() as { binancecoin?: { usd: number } }
-    return d.binancecoin?.usd ?? 600
+    return typeof d.binancecoin?.usd === 'number' ? d.binancecoin.usd : null
   } catch {
-    return 600   // fallback price
+    return null
   }
 }
 
@@ -62,28 +63,22 @@ async function rpcCall(method: string, params: unknown[]): Promise<string> {
     body: JSON.stringify({ jsonrpc: '2.0', method, params, id: 1 }),
     signal: AbortSignal.timeout(8_000),
   })
-  const d = await res.json() as { result?: string }
-  return d.result ?? '0x0'
+  const d = await res.json() as { result?: string; error?: { message?: string } }
+  // A failed lookup must not read as a $0 balance — surface it as an error.
+  if (!d.result) throw new Error(d.error?.message ?? 'BSC node returned no result')
+  return d.result
 }
 
 async function fetchBNBBalance(address: string): Promise<number> {
-  try {
-    const hex = await rpcCall('eth_getBalance', [address, 'latest'])
-    return parseInt(hex, 16) / 1e18
-  } catch {
-    return 0
-  }
+  const hex = await rpcCall('eth_getBalance', [address, 'latest'])
+  return parseInt(hex, 16) / 1e18
 }
 
 async function fetchUSDTBalance(address: string): Promise<number> {
-  try {
-    // ERC-20 balanceOf(address) selector = 0x70a08231
-    const data = '0x70a08231000000000000000000000000' + address.slice(2).toLowerCase()
-    const hex = await rpcCall('eth_call', [{ to: USDT_CONTRACT, data }, 'latest'])
-    return parseInt(hex, 16) / 1e18
-  } catch {
-    return 0
-  }
+  // ERC-20 balanceOf(address) selector = 0x70a08231
+  const data = '0x70a08231000000000000000000000000' + address.slice(2).toLowerCase()
+  const hex = await rpcCall('eth_call', [{ to: USDT_CONTRACT, data }, 'latest'])
+  return parseInt(hex, 16) / 1e18
 }
 
 // BSCScan txlist V1 is deprecated — fall back to empty (RPC can't list txs)
@@ -113,7 +108,7 @@ export default function WalletPanel() {
         bnbBalance,
         usdtBalance,
         bnbPriceUsd:  bnbPrice,
-        totalUsd:     bnbBalance * bnbPrice + usdtBalance,
+        totalUsd:     bnbPrice !== null ? bnbBalance * bnbPrice + usdtBalance : null,
         lastUpdated:  new Date(),
       })
       setTxs(recentTxs)
@@ -165,7 +160,7 @@ export default function WalletPanel() {
 
       {error ? (
         <div className="text-lumina-danger text-xs bg-lumina-danger/10 rounded-lg p-3">
-          {error} — BSCScan may be rate-limiting (free tier: 5 req/s)
+          Could not read the wallet balance: {error}
         </div>
       ) : loading && !data ? (
         <div className="flex items-center gap-2 text-lumina-dim text-xs py-4 justify-center">
@@ -180,7 +175,11 @@ export default function WalletPanel() {
               <div className="text-xl font-mono font-bold text-orange-400">
                 {data.bnbBalance.toFixed(4)}
               </div>
-              <div className="text-xs text-lumina-dim">≈ ${(data.bnbBalance * data.bnbPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })}</div>
+              <div className="text-xs text-lumina-dim">
+                {data.bnbPriceUsd !== null
+                  ? `≈ $${(data.bnbBalance * data.bnbPriceUsd).toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  : 'USD price unavailable'}
+              </div>
             </div>
             <div className="bg-lumina-bg/60 rounded-xl p-3">
               <div className="text-[10px] text-lumina-muted mb-1">USDT Balance</div>
@@ -194,14 +193,18 @@ export default function WalletPanel() {
           {/* Total */}
           <div className="bg-lumina-pulse/10 border border-lumina-pulse/30 rounded-xl p-3 mb-4 flex items-center justify-between">
             <div>
-              <div className="text-[10px] text-lumina-dim">Total Portfolio Value</div>
+              <div className="text-[10px] text-lumina-dim">Wallet Value (BNB + USDT)</div>
               <div className="text-2xl font-bold font-mono text-lumina-pulse">
-                ${data.totalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                {data.totalUsd !== null
+                  ? `$${data.totalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
+                  : '—'}
               </div>
             </div>
             <div className="text-right">
               <div className="text-[10px] text-lumina-dim">BNB @ </div>
-              <div className="text-sm font-mono text-lumina-dim">${data.bnbPriceUsd.toLocaleString()}</div>
+              <div className="text-sm font-mono text-lumina-dim">
+                {data.bnbPriceUsd !== null ? `$${data.bnbPriceUsd.toLocaleString()}` : 'unavailable'}
+              </div>
               <div className="text-[9px] text-lumina-muted mt-0.5">
                 Updated {data.lastUpdated.toLocaleTimeString()}
               </div>
