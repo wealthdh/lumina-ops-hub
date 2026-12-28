@@ -287,3 +287,10 @@ Rollback: close the PR or revert the merge commits; no database changes in this 
 - Every agent is labelled NOT RUNNING: nothing is scheduled yet. Job 8 (MT5) shows RETIRED.
 - Approval Inbox reads pending_actions rows with status 'pending' and lets the owner Approve or Reject (confirm dialog, admin-only under RLS). Approving only records the decision; no agent exists yet to act on it. Bets, trades and crypto moves are never queued.
 - No database, env or production change.
+
+### Agents tab, v2 (Dec 28, owner's call)
+- One worker agent per tab (15, in src/lib/agentBlueprint.ts TAB_AGENTS), plus Ops Director (monitor), Money Agent (bookkeeper: earned, cost, net per worker, real numbers only) and Research + Skills agent (daily ideas per worker from public sources, read-only on X; weekly skill update only where a tested change did better, with before/after and roll back).
+- Ops Director flags: stalled (no run within cadence), last run failed, not earning (money worker, 3+ runs, $0 in 7 days), costs more than it earns.
+- Skill files v1 for every agent: agents/skills/*.md. Live versions are meant to live in agent_skills (versioned, one active per agent).
+- Migration supabase/migrations/20261228000000_agent_runs.sql (+ rollback) creates agent_runs (with cost_usd), agent_suggestions, agent_skills, admin-only read/update RLS; service role writes. NOT APPLIED: needs the owner's yes. Until then the tab shows every worker as not started.
+- Not built yet: the scheduled runners that do each worker's job and write agent_runs. Page refreshes every minute.

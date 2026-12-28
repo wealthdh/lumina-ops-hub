@@ -199,7 +199,7 @@ export const BLUEPRINT: BlueprintJob[] = [
 
 export const OPS_DIRECTOR = {
   name: 'Ops Director',
-  does: "Runs last each morning: reads every job's results, writes the Daily Briefing and puts every waiting yes in the Approval Inbox.",
+  does: "Runs last each morning: checks every worker ran and did its job, flags any that stalled or aren't earning, writes the Daily Briefing and puts every waiting yes in the Approval Inbox.",
   schedule: 'Daily, after the job agents',
 }
 
@@ -217,3 +217,60 @@ export const CHAINS: string[] = [
   'Jobs 3 + 4: each article gets a short video; each video points to an article or product.',
   'Jobs 2, 6 and 10 share one price feed and only ever alert you.',
 ]
+
+// ─── One agent per tab ───────────────────────────────────────────────────────
+// Each worker owns one tab of the Ops Hub, works it every day and reports back to
+// agent_runs (what it did, items done, confirmed revenue, approvals it queued).
+// The Ops Director watches them all; the Research agent suggests improvements.
+
+export interface TabAgent {
+  id: string
+  tab: string
+  name: string
+  daily: string
+  methods: number[]
+  schedule: string
+  /** A run is expected at least this often; longer gaps show as stalled. */
+  cadenceHours: number
+  /** True if this worker is expected to bring in money (not a support role). */
+  earns: boolean
+  needsYes: string
+  week: number
+}
+
+export const TAB_AGENTS: TabAgent[] = [
+  { id: 'poly-markets', tab: 'Polymarket Markets', name: 'Market Scanner', daily: "Scans Polymarket for markets at 10¢ or less with real volume and 7+ days left, scores them and saves today's list.", methods: [6], schedule: 'Daily, 8 AM', cadenceHours: 26, earns: false, needsYes: 'Never bets. You place any bet yourself.', week: 1 },
+  { id: 'poly-script', tab: 'Poly Script Trader', name: 'Edge Analyst', daily: 'Writes one line of reasoning per scanned market and tracks how past picks resolved.', methods: [6, 2], schedule: 'Daily, 8:30 AM', cadenceHours: 26, earns: false, needsYes: 'Never bets. You place any bet yourself.', week: 1 },
+  { id: 'funnel', tab: 'Lead-to-Cash Funnel', name: 'Lead Agent', daily: 'Adds 20 local businesses, scores them and drafts a personal email for each good one.', methods: [1, 5], schedule: 'Daily, 7 AM', cadenceHours: 26, earns: true, needsYes: 'Every email and every invoice', week: 1 },
+  { id: 'customer-acquisition', tab: 'Client Acquisition', name: 'Client Agent', daily: 'Turns interested leads into demo pages, sample ads and proposals.', methods: [1, 5, 7], schedule: 'When a lead is interested', cadenceHours: 72, earns: true, needsYes: 'Sending proposals; signing is yours', week: 3 },
+  { id: 'content', tab: 'UGC Swarm', name: 'Video Agent', daily: 'Writes ad scripts and builds faceless videos with free voice and captions; blocks filler video and made-up claims.', methods: [4], schedule: 'Daily', cadenceHours: 26, earns: true, needsYes: 'Every public post and any paid video', week: 2 },
+  { id: 'growth', tab: 'Growth Dashboard', name: 'Growth Agent', daily: 'Reads views, clicks and sales per video and proposes which hooks to post more or less.', methods: [4, 3], schedule: 'Daily, 9 PM', cadenceHours: 26, earns: false, needsYes: 'Changing what gets posted', week: 2 },
+  { id: 'digital-assets', tab: 'Digital Asset Store', name: 'Store Agent', daily: 'Keeps product pages and payment links working and checks each sale is recorded and delivered.', methods: [3, 4], schedule: 'Daily', cadenceHours: 26, earns: true, needsYes: 'New products, prices and payment links', week: 2 },
+  { id: 'synergy', tab: 'Synergy Brain', name: 'Synergy Agent', daily: 'Finds where one method feeds another (article → video → product) and links them.', methods: [1, 3, 4, 5, 7], schedule: 'Weekly, Sunday', cadenceHours: 170, earns: false, needsYes: 'None (planning only)', week: 3 },
+  { id: 'money-flow', tab: 'Money Flow', name: 'Money Flow Agent', daily: 'Totals confirmed income by method and suggests where to put your time next.', methods: [], schedule: 'Weekly, Sunday', cadenceHours: 170, earns: false, needsYes: 'None (suggestions only)', week: 2 },
+  { id: 'montecarlo', tab: 'Scenario Runner', name: 'Scenario Agent', daily: 'Runs what-if ranges from real income so far. Labels them as guesses, never forecasts.', methods: [], schedule: 'Weekly, Sunday', cadenceHours: 170, earns: false, needsYes: 'None', week: 3 },
+  { id: 'tax-optimizer', tab: 'Tax Shield Vault', name: 'Tax Agent', daily: 'Sets aside an estimate from each confirmed sale and keeps a CSV ready for your accountant.', methods: [], schedule: 'Weekly', cadenceHours: 170, earns: false, needsYes: 'None (no money moves)', week: 2 },
+  { id: 'transactions', tab: 'Cash Out History', name: 'Payout Watcher', daily: 'Checks every cash-out landed and flags anything stuck or odd.', methods: [], schedule: 'Daily', cadenceHours: 26, earns: false, needsYes: 'Every payout', week: 2 },
+  { id: 'education', tab: 'AI Education Hub', name: 'Learning Agent', daily: 'Adds free courses that match what the other agents need you to learn.', methods: [7], schedule: 'Weekly', cadenceHours: 170, earns: false, needsYes: 'None', week: 4 },
+  { id: 'voice', tab: 'Voice Hotline (new)', name: 'Voice Agent', daily: 'Answers inbound calls for client businesses, books appointments and summarizes each call.', methods: [9], schedule: 'When a call comes in', cadenceHours: 170, earns: true, needsYes: 'Buying the phone number; inbound calls only', week: 4 },
+  { id: 'crypto-alerts', tab: 'Crypto Alerts (new)', name: 'Price Gap Watcher', daily: 'Reads public exchange prices and flags gaps that remain after fees.', methods: [2, 10], schedule: 'Every 15 minutes', cadenceHours: 2, earns: false, needsYes: 'Never moves crypto. You make any move yourself.', week: 4 },
+]
+
+export const RESEARCH_AGENT = {
+  id: 'research',
+  name: 'Research + Skills Agent',
+  does: "Two in one. Daily: reviews every tab and reads public X posts (read only: no posting, liking or following) for better ways to do each worker's job, and writes suggestions per worker. Weekly: rewrites a worker's skill file (its playbook), but only where a tested change did better on the Money Agent's real numbers. Each change shows before and after here, and the old version is kept so it can be rolled back.",
+  schedule: 'Daily, 6 AM · skills on Sunday',
+  cadenceHours: 26,
+  needs: 'X read access (paid API) or posts you save; free alternative: public blogs and GitHub',
+}
+
+export const MONEY_AGENT = {
+  id: 'money',
+  name: 'Money Agent',
+  does: 'The bookkeeper. Tracks what each worker actually earns (Stripe and logged income only) and what it costs (paid tools, API use), real numbers only, so the Ops Director can see who is pulling their weight and who should be cut.',
+  schedule: 'Daily, 11 PM',
+  cadenceHours: 26,
+}
+
+export const OPS_DIRECTOR_ID = 'ops-director'
