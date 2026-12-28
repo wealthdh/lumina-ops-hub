@@ -433,6 +433,12 @@ function useHookFamilies() {
   })
 }
 
+// Number(undefined) is NaN, which `??` never replaces, so missing settings showed as NaN.
+function num(v: unknown, fallback: number): number {
+  const n = Number(v)
+  return v == null || Number.isNaN(n) ? fallback : n
+}
+
 function useRunnerConfig() {
   return useQuery<RunnerConfigRow>({
     queryKey: ['auto_runner_config'],
@@ -444,15 +450,15 @@ function useRunnerConfig() {
         .single()
       return {
         use_real_metrics:            data?.use_real_metrics            ?? true,
-        exploration_floor:           Number(data?.exploration_floor)   ?? 0.25,
+        exploration_floor:           num(data?.exploration_floor,   0.25),
         clone_threshold_conversions: data?.clone_threshold_conversions ?? 20,
-        max_family_weight:           Number(data?.max_family_weight)   ?? 0.60,
+        max_family_weight:           num(data?.max_family_weight,   0.60),
         daily_generation_goal:       data?.daily_generation_goal       ?? 50,
         reality_mode_enabled:        data?.reality_mode_enabled        ?? true,
         auto_optimize_enabled:       data?.auto_optimize_enabled       ?? false,
         optimize_interval_hours:     data?.optimize_interval_hours     ?? 4,
-        max_weight_delta_per_cycle:  Number(data?.max_weight_delta_per_cycle) ?? 0.05,
-        ucb1_exploration_constant:   Number(data?.ucb1_exploration_constant)  ?? 0.50,
+        max_weight_delta_per_cycle:  num(data?.max_weight_delta_per_cycle, 0.05),
+        ucb1_exploration_constant:   num(data?.ucb1_exploration_constant,  0.50),
         min_views_before_adjust:     data?.min_views_before_adjust     ?? 500,
         optimizer_cycle_count:       data?.optimizer_cycle_count       ?? 0,
         last_optimized_at:           data?.last_optimized_at           ?? null,
@@ -461,22 +467,22 @@ function useRunnerConfig() {
         kill_switch_reason:          data?.kill_switch_reason          ?? null,
         kill_switch_triggered_at:    data?.kill_switch_triggered_at    ?? null,
         stable_snapshot_at:          data?.stable_snapshot_at          ?? null,
-        revenue_drop_threshold:      Number(data?.revenue_drop_threshold)      ?? 0.20,
-        entropy_collapse_threshold:  Number(data?.entropy_collapse_threshold)  ?? 0.25,
+        revenue_drop_threshold:      num(data?.revenue_drop_threshold,      0.20),
+        entropy_collapse_threshold:  num(data?.entropy_collapse_threshold,  0.25),
         dynamic_exploration:         data?.dynamic_exploration         ?? true,
-        entropy_boost_factor:        Number(data?.entropy_boost_factor)        ?? 0.50,
-        variance_discount_factor:    Number(data?.variance_discount_factor)    ?? 0.20,
+        entropy_boost_factor:        num(data?.entropy_boost_factor,        0.50),
+        variance_discount_factor:    num(data?.variance_discount_factor,    0.20),
         current_entropy:             data?.current_entropy             != null ? Number(data.current_entropy) : null,
         current_exploration_floor:   data?.current_exploration_floor   != null ? Number(data.current_exploration_floor) : null,
-        total_cumulative_regret:     Number(data?.total_cumulative_regret)     ?? 0,
+        total_cumulative_regret:     num(data?.total_cumulative_regret,     0),
         // Phase 5: validation mode
         system_mode:                 data?.system_mode                ?? 'live',
-        ema_alpha:                   Number(data?.ema_alpha)          ?? 0.20,
+        ema_alpha:                   num(data?.ema_alpha,          0.20),
         ema_entropy:                 data?.ema_entropy                != null ? Number(data.ema_entropy) : null,
         ema_entropy_n:               data?.ema_entropy_n              ?? 0,
-        entropy_ema_alpha:           Number(data?.entropy_ema_alpha)  ?? 0.30,
-        floor_smoothing_alpha:       Number(data?.floor_smoothing_alpha) ?? 0.15,
-        max_weight_shift_per_cycle:  Number(data?.max_weight_shift_per_cycle) ?? 0.10,
+        entropy_ema_alpha:           num(data?.entropy_ema_alpha,  0.30),
+        floor_smoothing_alpha:       num(data?.floor_smoothing_alpha, 0.15),
+        max_weight_shift_per_cycle:  num(data?.max_weight_shift_per_cycle, 0.10),
       } as RunnerConfigRow
     },
     staleTime: 30_000,
@@ -874,33 +880,42 @@ export default function GrowthDashboard() {
     setApplyingOpts(true)
     setApplyStatus(null)
     try {
+      // Count rows actually changed: row-level security silently skips writes it does not allow
+      // (hook_families currently has a read policy only), so "no error" did not mean "applied".
+      let changed = 0
+      const count = (r: { data: unknown[] | null; error: { message: string } | null }) => {
+        if (r.error) throw new Error(r.error.message)
+        changed += r.data?.length ?? 0
+      }
       for (const action of safeActions) {
         if (action.type === 'INCREASE_WEIGHT' && action.value !== undefined) {
           // Normalise weights to ensure total ≤ 1
-          await supabase.from('hook_families')
+          count(await supabase.from('hook_families')
             .update({ posting_weight: Math.min((families.find(f => f.id === action.target)?.posting_weight ?? 0) + action.value, cfg.max_family_weight) })
-            .eq('id', action.target)
+            .eq('id', action.target).select('id'))
         }
         if (action.type === 'REDUCE_WEIGHT' && action.value !== undefined) {
           const cur = families.find(f => f.id === action.target)?.posting_weight ?? 0
-          await supabase.from('hook_families')
+          count(await supabase.from('hook_families')
             .update({ posting_weight: Math.max(cur - action.value, 0.02) })
-            .eq('id', action.target)
+            .eq('id', action.target).select('id'))
         }
         if (action.type === 'PAUSE_FAMILY') {
-          await supabase.from('hook_families')
+          count(await supabase.from('hook_families')
             .update({ status: 'paused', posting_weight: 0, generation_weight: 0 })
-            .eq('id', action.target)
+            .eq('id', action.target).select('id'))
         }
         if (action.type === 'ENFORCE_EXPLORATION' && action.value !== undefined) {
-          await supabase.from('auto_runner_config')
+          count(await supabase.from('auto_runner_config')
             .update({ exploration_floor: action.value, updated_at: new Date().toISOString() })
-            .eq('id', 'singleton')
+            .eq('id', 'singleton').select('id'))
         }
       }
-      // Renormalise posting weights so they sum ≤ 1
+      // Recompute family stats
       await supabase.rpc('update_hook_family_stats')
-      setApplyStatus(`✅ Applied ${safeActions.length} optimisation${safeActions.length !== 1 ? 's' : ''}. AutoRunner will pick up changes within 2 min.`)
+      setApplyStatus(changed > 0
+        ? `✅ Saved ${changed} change${changed !== 1 ? 's' : ''}. Note: the UGC engine in this app picks templates at random and does not read family weights yet.`
+        : `⚠ Nothing was saved (0 rows changed). The database only lets admins read hook families from the browser; weight changes need a server route or an admin update policy.`)
       await Promise.all([refetchFamilies(), refetchConfig()])
     } catch (err) {
       setApplyStatus(`❌ Error: ${err instanceof Error ? err.message : String(err)}`)
@@ -942,19 +957,28 @@ export default function GrowthDashboard() {
   }
 
   async function toggleAutoOptimize(enabled: boolean) {
-    await supabase.from('auto_runner_config')
+    const { error } = await supabase.from('auto_runner_config')
       .update({ auto_optimize_enabled: enabled, updated_at: new Date().toISOString() })
       .eq('id', 'singleton')
+    if (error) window.alert(`Setting not saved: ${error.message}`)
     await refetchConfig()
   }
 
   // ── Kill switch reset ──────────────────────────────────────────────────────
   async function resetKillSwitch() {
+    const ok = window.confirm(
+      'Clear the kill switch?\n\nThis lets the scheduled server job (every 15 min) generate videos for queued creatives again. ' +
+      'Each generation uses paid Kling credits (roughly $0.15 to $1.40 per 5-second clip). ' +
+      'If AUTO_POST_ENABLED is "true" on the server, finished videos are also posted publicly to your social accounts.\n\nContinue?'
+    )
+    if (!ok) return
     setResettingKS(true)
     try {
-      await supabase.from('auto_runner_config')
+      const { data, error } = await supabase.from('auto_runner_config')
         .update({ kill_switch_active: false, kill_switch_reason: null, kill_switch_triggered_at: null })
         .eq('id', 'singleton')
+        .select('id')
+      if (error || !data?.length) window.alert(`Kill switch not cleared: ${error?.message ?? 'no row changed (admin only)'}`)
       await refetchConfig()
     } finally {
       setResettingKS(false)
@@ -974,12 +998,17 @@ export default function GrowthDashboard() {
 
   // ── Toggle system mode (test ↔ live) ──────────────────────────────────────
   async function toggleSystemMode() {
-    setTogglingMode(true)
     const next = cfg.system_mode === 'test' ? 'live' : 'test'
+    if (next === 'live' && !window.confirm(
+      'Switch the optimizer to LIVE mode?\n\nIn live mode the optimizer (if it is deployed) applies weight changes without review instead of queuing them as pending actions. ' +
+      'This setting by itself does not generate videos or post anything.\n\nContinue?'
+    )) return
+    setTogglingMode(true)
     try {
-      await supabase.from('auto_runner_config')
+      const { error } = await supabase.from('auto_runner_config')
         .update({ system_mode: next })
         .eq('id', 'singleton')
+      if (error) window.alert(`Mode not changed: ${error.message}`)
       await refetchConfig()
     } finally {
       setTogglingMode(false)
@@ -988,10 +1017,11 @@ export default function GrowthDashboard() {
 
   // ── Approve / reject pending action ──────────────────────────────────────
   async function reviewPendingAction(id: string, approve: boolean) {
-    await supabase.from('pending_actions').update({
+    const { error } = await supabase.from('pending_actions').update({
       status: approve ? 'approved' : 'rejected',
       reviewed_at: new Date().toISOString(),
     }).eq('id', id)
+    if (error) window.alert(`Not saved: ${error.message}`)
     await refetchPending()
   }
 
@@ -1113,9 +1143,11 @@ export default function GrowthDashboard() {
       <div style={styles.kpiGrid}>
         <div style={styles.kpiCard}>
           <div style={styles.kpiLabel}>Total Revenue</div>
-          <div style={{ ...styles.kpiValue, color: '#22c55e' }}>{fmt$(allRevenue)}</div>
+          <div style={{ ...styles.kpiValue, color: realRevenue > 0 ? '#22c55e' : '#f59e0b' }}>{fmt$(allRevenue)}</div>
           <div style={styles.kpiSub}>
-            <Sparkline data={revTrend} color="#22c55e" height={24} />
+            {realRevenue > 0
+              ? <Sparkline data={revTrend} color="#22c55e" height={24} />
+              : <span style={{ color: '#f59e0b' }}>{allRevenue > 0 ? 'Not Stripe-confirmed' : 'No confirmed sales yet'}</span>}
           </div>
         </div>
         <div style={styles.kpiCard}>
@@ -1565,12 +1597,13 @@ export default function GrowthDashboard() {
               <div style={{ fontSize: 22 }}>{isTestMode ? '🧪' : '🟢'}</div>
               <div style={{ flex: 1 }}>
                 <div style={{ fontWeight: 800, fontSize: 15, color: isTestMode ? '#f59e0b' : '#22c55e', letterSpacing: 0.5 }}>
-                  {isTestMode ? 'TEST MODE — Validation Active' : 'LIVE MODE — Full Execution Active'}
+                  {isTestMode ? 'TEST MODE — changes queued for review' : 'LIVE MODE — optimizer changes apply without review'}
                 </div>
                 <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 3 }}>
                   {isTestMode
-                    ? 'AutoRunner paused. Optimizer logs decisions as pending_actions. No destructive operations execute. Safe to observe.'
-                    : 'AutoRunner executing. Optimizer promotes weights, applies policy, executes postings and cloning.'}
+                    ? 'Optimizer (if deployed) logs decisions as pending_actions for review.'
+                    : 'Optimizer (if deployed) applies weight changes without review.'}
+                  {' '}This mode does not start, stop or post anything by itself: the auto-optimizer function is not part of this codebase, and the UGC engine does not read family weights.
                 </div>
                 {isTestMode && (
                   <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
