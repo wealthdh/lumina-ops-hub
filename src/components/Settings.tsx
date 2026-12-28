@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Settings as SettingsIcon,
   User,
@@ -9,97 +9,81 @@ import {
   Key,
   Download,
   Trash2,
-  RotateCcw,
   Github,
   Copy,
   Check,
 } from 'lucide-react'
 import clsx from 'clsx'
+import { supabase } from '../lib/supabase'
+import { useNotificationPermission } from '../hooks/useNotifications'
 
-interface ApiKey {
-  name: string
-  status: 'connected' | 'not-set'
-  value?: string
-  masked?: string
-}
+/**
+ * Settings — only shows what the browser can actually know. Integration keys (Stripe, Plaid,
+ * Gumroad, Polymarket wallet) are server-side secrets and cannot be checked from here, so this
+ * page no longer claims they are "Connected".
+ */
 
-interface NotificationSetting {
-  id: string
-  label: string
-  description: string
-  enabled: boolean
-}
+type Section = 'profile' | 'wallet' | 'stripe' | 'notifications' | 'appearance' | 'api-keys' | 'data' | 'about'
+
+const SERVER_SECRETS: { name: string; where: string }[] = [
+  { name: 'Stripe', where: 'Vercel env (STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET)' },
+  { name: 'Plaid', where: 'Supabase function secrets' },
+  { name: 'Gumroad', where: 'Vercel env' },
+  { name: 'Polymarket hot wallet', where: 'Supabase function secret HOT_WALLET_PRIVATE_KEY' },
+]
 
 export default function Settings() {
-  const [activeSection, setActiveSection] = useState<'profile' | 'wallet' | 'stripe' | 'notifications' | 'appearance' | 'api-keys' | 'data' | 'about'>('profile')
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const [darkMode, setDarkMode] = useState(true)
-  const [accentColor, setAccentColor] = useState('#06b6d4')
+  const [activeSection, setActiveSection] = useState<Section>('profile')
+  const [copied, setCopied] = useState(false)
+  const [email, setEmail] = useState<string>('')
+  const [displayName, setDisplayName] = useState<string>('')
+  const { permission, request } = useNotificationPermission()
+  const [pushState, setPushState] = useState<string>(permission)
 
-  const [notifications, setNotifications] = useState<NotificationSetting[]>([
-    { id: 'email-alerts', label: 'Email Alerts', description: 'Receive email notifications for important events', enabled: true },
-    { id: 'push-notifications', label: 'Push Notifications', description: 'Browser push notifications for real-time updates', enabled: true },
-    { id: 'trade-alerts', label: 'Trade Alerts', description: 'Alerts when trades open or close', enabled: true },
-    { id: 'daily-briefing', label: 'Daily Briefing', description: 'Receive daily summary at 8 AM', enabled: true },
-    { id: 'weekly-report', label: 'Weekly Report', description: 'Comprehensive weekly performance report', enabled: false },
-  ])
+  useEffect(() => {
+    let alive = true
+    void supabase.auth.getUser().then(({ data }) => {
+      if (!alive || !data.user) return
+      const meta = (data.user.user_metadata ?? {}) as Record<string, unknown>
+      setEmail(data.user.email ?? '')
+      setDisplayName(String(meta.full_name ?? meta.name ?? ''))
+    })
+    return () => { alive = false }
+  }, [])
 
-  const apiKeys: Record<string, ApiKey> = {
-    supabase: { name: 'Supabase', status: 'connected', masked: 'eyJhbGc...' },
-    stripe: { name: 'Stripe', status: 'connected', masked: 'sk_live_51...' },
-    plaid: { name: 'Plaid', status: 'not-set' },
-    gumroad: { name: 'Gumroad', status: 'not-set' },
-    polymarket: { name: 'Polymarket', status: 'connected', masked: '0x7f...9557A7' },
+  const webhookUrl = `${window.location.origin}/api/stripe-webhook`
+
+  const copyWebhook = () => {
+    void navigator.clipboard?.writeText(webhookUrl).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    })
   }
 
-  const copyToClipboard = (key: string) => {
-    navigator.clipboard.writeText(key)
-    setCopiedKey(key)
-    setTimeout(() => setCopiedKey(null), 2000)
-  }
-
-  const toggleNotification = (id: string) => {
-    setNotifications(notifications.map(n =>
-      n.id === id ? { ...n, enabled: !n.enabled } : n
-    ))
-  }
-
-  const handleExportData = () => {
+  const handleExportSettings = () => {
     const data = {
       exported: new Date().toISOString(),
-      user: {
-        name: 'Darrell',
-        email: 'wealthdh@gmail.com',
-      },
-      settings: {
-        darkMode,
-        accentColor,
-        notifications,
-      },
+      account: { email },
+      theme: localStorage.getItem('lumina-theme') ?? 'dark',
+      notificationPermission: pushState,
     }
-    const json = JSON.stringify(data, null, 2)
-    const blob = new Blob([json], { type: 'application/json' })
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `lumina-data-export-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `lumina-settings-${new Date().toISOString().slice(0, 10)}.json`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   const handleClearCache = () => {
+    if (!confirm('Clear this browser\'s saved data for Lumina? This also signs you out.')) return
     localStorage.clear()
     sessionStorage.clear()
-    alert('Cache cleared successfully')
+    window.location.reload()
   }
 
-  const handleResetDashboard = () => {
-    if (confirm('Are you sure? This will reset all dashboard settings to defaults.')) {
-      setDarkMode(true)
-      setAccentColor('#06b6d4')
-      alert('Dashboard reset to defaults')
-    }
-  }
+  const initial = (displayName || email || '?').charAt(0).toUpperCase()
 
   return (
     <div className="min-h-screen bg-lumina-bg p-6">
@@ -110,7 +94,7 @@ export default function Settings() {
             <SettingsIcon className="w-8 h-8 text-lumina-pulse" />
             Settings
           </h1>
-          <p className="text-lumina-muted">Configure your Lumina Ops Hub account and preferences</p>
+          <p className="text-lumina-muted">Your account and what this dashboard can see</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
@@ -118,7 +102,7 @@ export default function Settings() {
           <div className="lg:col-span-1">
             <div className="bg-lumina-card border border-lumina-border rounded-lg overflow-hidden sticky top-6">
               <nav className="space-y-1 p-2">
-                {[
+                {([
                   { id: 'profile', label: 'Profile', icon: User },
                   { id: 'wallet', label: 'Wallet', icon: Wallet },
                   { id: 'stripe', label: 'Stripe', icon: CreditCard },
@@ -127,10 +111,10 @@ export default function Settings() {
                   { id: 'api-keys', label: 'API Keys', icon: Key },
                   { id: 'data', label: 'Data Management', icon: Download },
                   { id: 'about', label: 'About', icon: SettingsIcon },
-                ].map(({ id, label, icon: Icon }) => (
+                ] as { id: Section; label: string; icon: typeof User }[]).map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
-                    onClick={() => setActiveSection(id as any)}
+                    onClick={() => setActiveSection(id)}
                     className={clsx(
                       'w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium transition-all text-left',
                       activeSection === id
@@ -148,284 +132,154 @@ export default function Settings() {
 
           {/* Main Content */}
           <div className="lg:col-span-3">
-            {/* Profile Section */}
             {activeSection === 'profile' && (
               <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <User className="w-5 h-5 text-lumina-pulse" />
-                    Profile Information
-                  </h2>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Name</label>
-                    <input
-                      type="text"
-                      value="Darrell"
-                      className="w-full px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text focus:outline-none focus:border-lumina-pulse"
-                      disabled
-                    />
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <User className="w-5 h-5 text-lumina-pulse" />
+                  Profile
+                </h2>
+                <div className="flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-lg bg-gradient-to-br from-lumina-pulse to-lumina-gold flex items-center justify-center text-2xl font-bold text-lumina-text">
+                    {initial}
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Email</label>
-                    <input
-                      type="email"
-                      value="wealthdh@gmail.com"
-                      className="w-full px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text focus:outline-none focus:border-lumina-pulse"
-                      disabled
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Avatar</label>
-                    <div className="flex items-center gap-4">
-                      <div className="w-16 h-16 rounded-lg bg-gradient-to-br from-lumina-pulse to-lumina-gold flex items-center justify-center text-2xl font-bold text-lumina-text">
-                        D
-                      </div>
-                      <button className="btn-ghost px-4 py-2 text-sm">Upload Avatar</button>
-                    </div>
+                    {displayName && <p className="text-lumina-text font-semibold">{displayName}</p>}
+                    <p className="text-lumina-dim text-sm font-mono">{email || 'Loading…'}</p>
                   </div>
                 </div>
+                <p className="text-xs text-lumina-muted">Signed-in Supabase account. Change it in Supabase Auth.</p>
               </div>
             )}
 
-            {/* Wallet Section */}
             {activeSection === 'wallet' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Wallet className="w-5 h-5 text-lumina-gold" />
-                    Wallet
-                  </h2>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Cold Wallet Address</label>
-                    <input
-                      type="text"
-                      value="0xc77a0B88d9f19BFbd5e5557A7"
-                      className="w-full px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono text-xs focus:outline-none focus:border-lumina-pulse"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Network</label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {['BSC', 'ETH', 'Polygon'].map(network => (
-                        <button
-                          key={network}
-                          className={clsx(
-                            'px-3 py-2 rounded-lg text-sm font-medium transition-all border',
-                            network === 'BSC'
-                              ? 'bg-lumina-pulse/15 border-lumina-pulse text-lumina-pulse'
-                              : 'bg-lumina-bg border-lumina-border text-lumina-dim hover:border-lumina-pulse'
-                          )}
-                        >
-                          {network}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <Wallet className="w-5 h-5 text-lumina-gold" />
+                  Wallet
+                </h2>
+                <p className="text-sm text-lumina-dim">
+                  The receiving wallet address is set in the Cash Out window (it is prefilled there and can be edited
+                  for each payout). The hot wallet key is a server-side secret. No crypto moves from this page.
+                </p>
               </div>
             )}
 
-            {/* Stripe Section */}
             {activeSection === 'stripe' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <CreditCard className="w-5 h-5 text-lumina-pulse" />
+                  Stripe
+                </h2>
+                <p className="text-sm text-lumina-dim">
+                  Stripe keys are server-side and are not checked from this page. Add this URL as a webhook endpoint
+                  in the Stripe dashboard and set STRIPE_WEBHOOK_SECRET in Vercel.
+                </p>
                 <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <CreditCard className="w-5 h-5 text-lumina-pulse" />
-                    Stripe Integration
-                  </h2>
-                </div>
-                <div className="space-y-4">
-                  <div className="p-4 bg-lumina-bg border border-lumina-success/20 rounded-lg">
-                    <div className="flex items-center gap-2 mb-2">
-                      <div className="w-2 h-2 rounded-full bg-lumina-success" />
-                      <span className="text-sm font-medium text-lumina-success">Connected</span>
-                    </div>
-                    <p className="text-xs text-lumina-muted">Stripe account is fully configured</p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Webhook URL (read-only)</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value="https://api.luminapulse.co/webhooks/stripe"
-                        className="flex-1 px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono text-xs focus:outline-none"
-                        disabled
-                      />
-                      <button
-                        onClick={() => copyToClipboard('https://api.luminapulse.co/webhooks/stripe')}
-                        className="p-2 text-lumina-dim hover:text-lumina-text rounded-lg border border-lumina-border hover:bg-lumina-surface"
-                      >
-                        {copiedKey === 'https://api.luminapulse.co/webhooks/stripe' ? (
-                          <Check className="w-4 h-4 text-lumina-success" />
-                        ) : (
-                          <Copy className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-2">Last Webhook Received</label>
+                  <label className="block text-sm font-medium text-lumina-text mb-2">Webhook URL for this deployment</label>
+                  <div className="flex gap-2">
                     <input
                       type="text"
-                      value="2 hours ago"
-                      className="w-full px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-muted focus:outline-none"
-                      disabled
+                      value={webhookUrl}
+                      readOnly
+                      className="flex-1 px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono text-xs focus:outline-none"
                     />
+                    <button
+                      onClick={copyWebhook}
+                      title="Copy"
+                      className="p-2 text-lumina-dim hover:text-lumina-text rounded-lg border border-lumina-border hover:bg-lumina-surface"
+                    >
+                      {copied ? <Check className="w-4 h-4 text-lumina-success" /> : <Copy className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Notifications Section */}
             {activeSection === 'notifications' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Bell className="w-5 h-5 text-lumina-gold" />
-                    Notifications
-                  </h2>
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <Bell className="w-5 h-5 text-lumina-gold" />
+                  Notifications
+                </h2>
+                <div className="flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg">
+                  <div>
+                    <h3 className="text-sm font-medium text-lumina-text">Browser notifications</h3>
+                    <p className="text-xs text-lumina-muted mt-1">
+                      {pushState === 'granted'
+                        ? 'Allowed in this browser.'
+                        : pushState === 'denied'
+                          ? 'Blocked. Allow them in your browser\'s site settings.'
+                          : 'Not enabled yet.'}
+                    </p>
+                  </div>
+                  {pushState === 'default' && (
+                    <button
+                      onClick={() => void request().then(() => setPushState('Notification' in window ? Notification.permission : 'denied'))}
+                      className="ml-4 px-3 py-1.5 rounded-lg text-xs font-medium bg-lumina-pulse/15 text-lumina-pulse"
+                    >
+                      Enable
+                    </button>
+                  )}
                 </div>
-                <div className="space-y-3">
-                  {notifications.map(notif => (
-                    <div key={notif.id} className="flex items-start justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg">
-                      <div className="flex-1">
-                        <h3 className="text-sm font-medium text-lumina-text">{notif.label}</h3>
-                        <p className="text-xs text-lumina-muted mt-1">{notif.description}</p>
-                      </div>
-                      <button
-                        onClick={() => toggleNotification(notif.id)}
-                        className={clsx(
-                          'ml-4 px-3 py-1.5 rounded-lg text-xs font-medium transition-all',
-                          notif.enabled
-                            ? 'bg-lumina-pulse/15 text-lumina-pulse'
-                            : 'bg-lumina-surface text-lumina-muted'
-                        )}
-                      >
-                        {notif.enabled ? 'On' : 'Off'}
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <p className="text-xs text-lumina-muted">Email alerts and scheduled reports are not configurable here yet.</p>
               </div>
             )}
 
-            {/* Appearance Section */}
             {activeSection === 'appearance' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Palette className="w-5 h-5 text-lumina-pulse" />
-                    Appearance
-                  </h2>
-                </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-3">Theme</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      {['Dark', 'Light'].map(theme => (
-                        <button
-                          key={theme}
-                          onClick={() => setDarkMode(theme === 'Dark')}
-                          className={clsx(
-                            'px-4 py-3 rounded-lg text-sm font-medium transition-all border',
-                            (theme === 'Dark' && darkMode) || (theme === 'Light' && !darkMode)
-                              ? 'bg-lumina-pulse/15 border-lumina-pulse text-lumina-pulse'
-                              : 'bg-lumina-bg border-lumina-border text-lumina-dim hover:border-lumina-pulse'
-                          )}
-                        >
-                          {theme === 'Dark' ? '🌙' : '☀️'} {theme} Mode
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-lumina-text mb-3">Accent Color</label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="color"
-                        value={accentColor}
-                        onChange={(e) => setAccentColor(e.target.value)}
-                        className="w-16 h-10 rounded-lg cursor-pointer"
-                      />
-                      <input
-                        type="text"
-                        value={accentColor}
-                        onChange={(e) => setAccentColor(e.target.value)}
-                        className="flex-1 px-4 py-2 bg-lumina-bg border border-lumina-border rounded-lg text-lumina-text font-mono focus:outline-none focus:border-lumina-pulse"
-                      />
-                    </div>
-                    <div className="mt-3 grid grid-cols-4 gap-2">
-                      {['#06b6d4', '#ec4899', '#f59e0b', '#10b981'].map(color => (
-                        <button
-                          key={color}
-                          onClick={() => setAccentColor(color)}
-                          className="w-10 h-10 rounded-lg border-2"
-                          style={{
-                            backgroundColor: color,
-                            borderColor: accentColor === color ? color : 'transparent',
-                            borderWidth: accentColor === color ? '2px' : '1px',
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                </div>
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <Palette className="w-5 h-5 text-lumina-pulse" />
+                  Appearance
+                </h2>
+                <p className="text-sm text-lumina-dim">
+                  Use the Light Mode / Dark Mode switch at the bottom of the sidebar. Your choice is saved in this browser.
+                </p>
               </div>
             )}
 
-            {/* API Keys Section */}
             {activeSection === 'api-keys' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Key className="w-5 h-5 text-lumina-pulse" />
-                    API Keys
-                  </h2>
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <Key className="w-5 h-5 text-lumina-pulse" />
+                  API Keys
+                </h2>
+                <div className="flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg">
+                  <div>
+                    <h3 className="text-sm font-medium text-lumina-text">Supabase</h3>
+                    <p className="text-xs text-lumina-muted mt-1">Public project URL and anon key (browser)</p>
+                  </div>
+                  <span className="px-3 py-1.5 rounded-full text-xs font-medium bg-lumina-success/10 text-lumina-success">
+                    {email ? 'Signed in' : 'Configured'}
+                  </span>
                 </div>
-                <div className="space-y-3">
-                  {Object.entries(apiKeys).map(([key, value]) => (
-                    <div key={key} className="flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg">
-                      <div>
-                        <h3 className="text-sm font-medium text-lumina-text">{value.name}</h3>
-                        <p className="text-xs text-lumina-muted mt-1 font-mono">{value.masked || 'Not configured'}</p>
-                      </div>
-                      <span
-                        className={clsx(
-                          'px-3 py-1.5 rounded-full text-xs font-medium',
-                          value.status === 'connected'
-                            ? 'bg-lumina-success/10 text-lumina-success'
-                            : 'bg-lumina-warning/10 text-lumina-warning'
-                        )}
-                      >
-                        {value.status === 'connected' ? '✓ Connected' : '○ Not Set'}
-                      </span>
+                {SERVER_SECRETS.map((k) => (
+                  <div key={k.name} className="flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg">
+                    <div>
+                      <h3 className="text-sm font-medium text-lumina-text">{k.name}</h3>
+                      <p className="text-xs text-lumina-muted mt-1">{k.where}</p>
                     </div>
-                  ))}
-                </div>
+                    <span className="px-3 py-1.5 rounded-full text-xs font-medium bg-lumina-surface text-lumina-muted">
+                      Server-side, not checked here
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
-            {/* Data Management Section */}
             {activeSection === 'data' && (
               <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <Download className="w-5 h-5 text-lumina-gold" />
-                    Data Management
-                  </h2>
-                </div>
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <Download className="w-5 h-5 text-lumina-gold" />
+                  Data Management
+                </h2>
                 <div className="space-y-3">
                   <button
-                    onClick={handleExportData}
+                    onClick={handleExportSettings}
                     className="w-full flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg hover:border-lumina-pulse transition-colors group"
                   >
                     <div className="text-left">
-                      <h3 className="text-sm font-medium text-lumina-text">Export All Data</h3>
-                      <p className="text-xs text-lumina-muted mt-1">Download your data as JSON</p>
+                      <h3 className="text-sm font-medium text-lumina-text">Export Settings</h3>
+                      <p className="text-xs text-lumina-muted mt-1">Download this browser's dashboard settings as JSON (not your database data)</p>
                     </div>
                     <Download className="w-5 h-5 text-lumina-dim group-hover:text-lumina-pulse" />
                   </button>
@@ -434,64 +288,34 @@ export default function Settings() {
                     className="w-full flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg hover:border-lumina-pulse transition-colors group"
                   >
                     <div className="text-left">
-                      <h3 className="text-sm font-medium text-lumina-text">Clear Cache</h3>
-                      <p className="text-xs text-lumina-muted mt-1">Clear browser cache and session data</p>
+                      <h3 className="text-sm font-medium text-lumina-text">Clear Browser Data</h3>
+                      <p className="text-xs text-lumina-muted mt-1">Clears saved settings in this browser and signs you out</p>
                     </div>
                     <Trash2 className="w-5 h-5 text-lumina-dim group-hover:text-lumina-pulse" />
-                  </button>
-                  <button
-                    onClick={handleResetDashboard}
-                    className="w-full flex items-center justify-between p-4 bg-lumina-bg border border-lumina-border rounded-lg hover:border-lumina-pulse transition-colors group"
-                  >
-                    <div className="text-left">
-                      <h3 className="text-sm font-medium text-lumina-text">Reset Dashboard</h3>
-                      <p className="text-xs text-lumina-muted mt-1">Reset all settings to defaults</p>
-                    </div>
-                    <RotateCcw className="w-5 h-5 text-lumina-dim group-hover:text-lumina-pulse" />
                   </button>
                 </div>
               </div>
             )}
 
-            {/* About Section */}
             {activeSection === 'about' && (
-              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-6">
-                <div>
-                  <h2 className="text-lg font-semibold text-lumina-text mb-4 flex items-center gap-2">
-                    <SettingsIcon className="w-5 h-5 text-lumina-pulse" />
-                    About
-                  </h2>
+              <div className="bg-lumina-card border border-lumina-border rounded-lg p-6 space-y-4">
+                <h2 className="text-lg font-semibold text-lumina-text flex items-center gap-2">
+                  <SettingsIcon className="w-5 h-5 text-lumina-pulse" />
+                  About
+                </h2>
+                <div className="p-4 bg-lumina-bg border border-lumina-border rounded-lg flex justify-between items-center">
+                  <span className="text-sm text-lumina-muted">Version</span>
+                  <span className="text-sm font-semibold text-lumina-text font-mono">v2.1</span>
                 </div>
-                <div className="space-y-4">
-                  <div className="p-4 bg-lumina-bg border border-lumina-border rounded-lg">
-                    <div className="flex justify-between items-center mb-3">
-                      <span className="text-sm text-lumina-muted">Version</span>
-                      <span className="text-sm font-semibold text-lumina-text font-mono">v2.0</span>
-                    </div>
-                    <div className="flex justify-between items-center mb-3">
-                      <span className="text-sm text-lumina-muted">Build Date</span>
-                      <span className="text-sm font-semibold text-lumina-text font-mono">{new Date().toLocaleDateString()}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-sm text-lumina-muted">Codename</span>
-                      <span className="text-sm font-semibold text-lumina-text font-mono">Gallant Cannon</span>
-                    </div>
-                  </div>
-                  <div className="p-4 bg-lumina-bg border border-lumina-border rounded-lg">
-                    <h3 className="text-sm font-semibold text-lumina-text mb-3">Quick Links</h3>
-                    <div className="space-y-2">
-                      <a
-                        href="https://github.com/luminapulse/ops-hub"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-2 text-xs text-lumina-pulse hover:text-lumina-gold transition-colors"
-                      >
-                        <Github className="w-4 h-4" />
-                        GitHub Repository
-                      </a>
-                    </div>
-                  </div>
-                </div>
+                <a
+                  href="https://github.com/wealthdh/lumina-ops-hub"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 text-xs text-lumina-pulse hover:text-lumina-gold transition-colors"
+                >
+                  <Github className="w-4 h-4" />
+                  GitHub Repository
+                </a>
               </div>
             )}
           </div>

@@ -46,11 +46,21 @@ interface Skill {
 }
 
 // ── COURSE DATA ────────────────────────────────────────────────────────────
-// NOTE: No hardcoded courses. Courses should be fetched from `courses` Supabase table.
-// For now, empty arrays to show proper empty state.
+// No course catalogue or progress tracking exists yet (there is no `courses` table), so these
+// stay empty and the page shows a short list of free resources instead.
 const COURSES: Course[] = []
 const LEARNING_PATHS: LearningPath[] = []
 const SKILLS: Skill[] = []
+
+// Free, public learning resources (links only; nothing is tracked).
+const FREE_RESOURCES: { name: string; provider: string; url: string }[] = [
+  { name: 'Anthropic courses (prompting, tool use, API)', provider: 'Anthropic', url: 'https://github.com/anthropics/courses' },
+  { name: 'Short courses on generative AI',               provider: 'DeepLearning.AI', url: 'https://www.deeplearning.ai/short-courses/' },
+  { name: 'Machine Learning Crash Course',                provider: 'Google', url: 'https://developers.google.com/machine-learning/crash-course' },
+  { name: 'LLM, NLP and agents courses',                  provider: 'Hugging Face', url: 'https://huggingface.co/learn' },
+  { name: 'Practical Deep Learning for Coders',           provider: 'fast.ai', url: 'https://course.fast.ai/' },
+  { name: 'Elements of AI (non-technical intro)',         provider: 'University of Helsinki', url: 'https://www.elementsofai.com/' },
+]
 
 // ── COMPONENTS ─────────────────────────────────────────────────────────────
 
@@ -327,12 +337,12 @@ export default function AIEducationHub() {
             <h1 className="text-4xl font-black text-lumina-text">AI Education Hub</h1>
           </div>
           <p className="text-lumina-dim text-lg">
-            Master 20 free AI courses from industry leaders. Upskill to earn more.
+            Free AI learning resources. Course progress tracking is not set up yet.
           </p>
         </div>
 
         {/* ── HERO STAT BAR ──────────────────────────────────────────────────*/}
-        <HeroStatBar />
+        {COURSES.length > 0 && <HeroStatBar />}
 
         {/* ── LEARNING PATHS ────────────────────────────────────────────────*/}
         {LEARNING_PATHS.length > 0 && (
@@ -385,16 +395,18 @@ export default function AIEducationHub() {
         )}
 
         {/* ── WEEKLY GOAL TRACKER ────────────────────────────────────────────*/}
-        <section className="mb-10">
-          <WeeklyGoalTracker />
-        </section>
+        {COURSES.length > 0 && (
+          <section className="mb-10">
+            <WeeklyGoalTracker />
+          </section>
+        )}
 
         {/* ── ALL COURSES GRID ───────────────────────────────────────────────*/}
         <section data-courses-section>
           <div className="mb-6">
             <h2 className="text-2xl font-bold text-lumina-text mb-4 flex items-center gap-2">
               <Cpu size={24} className="text-lumina-success" />
-              All Courses ({filteredCourses.length})
+              {COURSES.length > 0 ? `All Courses (${filteredCourses.length})` : 'Courses'}
             </h2>
 
             {filteredCourses.length > 0 && (
@@ -422,15 +434,26 @@ export default function AIEducationHub() {
           </div>
 
           {filteredCourses.length === 0 ? (
-            <div className="bg-lumina-card border border-lumina-border rounded-lg p-12 text-center">
-              <BookOpen size={48} className="mx-auto mb-4 text-lumina-muted" />
-              <h3 className="text-xl font-bold text-lumina-text mb-2">AI Education Hub is Being Configured</h3>
-              <p className="text-lumina-muted mb-4">
-                Courses will appear here when available. Data will be populated from the Supabase courses table.
-              </p>
-              <p className="text-sm text-lumina-dim">
-                Set up a courses table with structured learning resources to get started.
-              </p>
+            <div className="bg-lumina-card border border-lumina-border rounded-lg p-6">
+              <h3 className="text-lg font-bold text-lumina-text mb-1">Free resources</h3>
+              <p className="text-sm text-lumina-dim mb-4">Open in a new tab. Progress is not tracked here.</p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {FREE_RESOURCES.map(r => (
+                  <a
+                    key={r.url}
+                    href={r.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-start justify-between gap-3 p-3 bg-lumina-bg border border-lumina-border rounded-lg hover:border-lumina-pulse/50 transition"
+                  >
+                    <div>
+                      <p className="text-xs text-lumina-muted font-semibold uppercase">{r.provider}</p>
+                      <p className="text-sm font-semibold text-lumina-text">{r.name}</p>
+                    </div>
+                    <ExternalLink size={14} className="text-lumina-dim flex-shrink-0 mt-1" />
+                  </a>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -441,29 +464,6 @@ export default function AIEducationHub() {
           )}
         </section>
 
-        {/* ── FOOTER CTA ─────────────────────────────────────────────────────*/}
-        <div className="mt-12 p-8 bg-gradient-to-r from-lumina-pulse/10 to-lumina-gold/10 border border-lumina-border rounded-lg text-center">
-          <Award size={32} className="mx-auto mb-3 text-lumina-gold" />
-          <h3 className="text-2xl font-bold text-lumina-text mb-2">Ready to Upskill?</h3>
-          <p className="text-lumina-dim max-w-2xl mx-auto mb-4">
-            Start with any course today. Each skill you master opens new income opportunities. Track
-            your progress, join our community, and accelerate your earnings potential.
-          </p>
-          <button
-            onClick={() => {
-              if (COURSES.length === 0) {
-                alert('Courses coming soon. Configure the courses table in Supabase to get started.')
-              } else {
-                // Scroll to courses section
-                const coursesSection = document.querySelector('[data-courses-section]')
-                coursesSection?.scrollIntoView({ behavior: 'smooth' })
-              }
-            }}
-            className="px-6 py-3 bg-gradient-to-r from-lumina-pulse to-lumina-gold text-lumina-bg rounded-lg font-bold hover:shadow-lg hover:shadow-lumina-pulse/30 transition"
-          >
-            {COURSES.length > 0 ? 'Begin Your Journey' : 'View Courses'}
-          </button>
-        </div>
       </div>
     </div>
   )

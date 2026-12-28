@@ -15,14 +15,15 @@ import CashOutModal from './CashOutModal'
 import TransactionHistory from './TransactionHistory'
 import DigitalAssetStore from './DigitalAssetStore'
 import PolymarketScriptTrader from './PolymarketScriptTrader'
+import AgentOrchestrator from './AgentOrchestrator'
+import AIEducationHub from './AIEducationHub'
+import Settings from './Settings'
 import WalletPanel from './WalletPanel'
 import EarningsTicker from './EarningsTicker'
 import GoalTracker from './GoalTracker'
 import WithdrawalHistory from './WithdrawalHistory'
 import MoneyFlowOptimizer from './MoneyFlowOptimizer'
 import CustomerAcquisitionEngine from './CustomerAcquisitionEngine'
-import AgentOrchestrator from './AgentOrchestrator'
-import AIEducationHub from './AIEducationHub'
 // ── Real data hooks ─────────────────────────────────────────────────────────
 import { useJobs, useJobStats } from '../hooks/useJobs'
 import { useTodayBriefing, usePolyMarkets } from '../hooks/useSupabaseData'
@@ -256,6 +257,7 @@ export default function OpsHub({ activeTab }: OpsHubProps) {
         {activeTab === 'customer-acquisition' && <CustomerAcquisitionEngine />}
         {activeTab === 'agent-orchestrator'   && <AgentOrchestrator />}
         {activeTab === 'education'        && <AIEducationHub />}
+        {activeTab === 'settings'         && <Settings />}
       </div>
     </div>
   )
