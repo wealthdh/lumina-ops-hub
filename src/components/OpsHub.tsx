@@ -18,6 +18,7 @@ import PolymarketScriptTrader from './PolymarketScriptTrader'
 import AgentOrchestrator from './AgentOrchestrator'
 import AIEducationHub from './AIEducationHub'
 import Settings from './Settings'
+import AgentsTab from './AgentsTab'
 import WalletPanel from './WalletPanel'
 import EarningsTicker from './EarningsTicker'
 import GoalTracker from './GoalTracker'
@@ -258,6 +259,7 @@ export default function OpsHub({ activeTab }: OpsHubProps) {
         {activeTab === 'agent-orchestrator'   && <AgentOrchestrator />}
         {activeTab === 'education'        && <AIEducationHub />}
         {activeTab === 'settings'         && <Settings />}
+        {activeTab === 'agents'           && <AgentsTab />}
       </div>
     </div>
   )

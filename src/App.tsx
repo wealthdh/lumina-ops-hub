@@ -21,6 +21,8 @@ type Tab =
   | 'customer-acquisition'
   | 'agent-orchestrator'
   | 'education'
+  | 'settings'
+  | 'agents'
 
 function AppInner() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard')

@@ -47,6 +47,7 @@ function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
 
 const NAV_ITEMS = [
   { id: 'dashboard',      label: 'Ops Hub',            icon: LayoutDashboard },
+  { id: 'agents',         label: 'Agents',              icon: Cpu },
   { id: 'twin-engine',    label: 'Polymarket Markets',  icon: Activity },
   { id: 'funnel',         label: 'Lead-to-Cash Funnel', icon: Users },
   { id: 'digital-assets',  label: 'Digital Asset Store', icon: Shield },

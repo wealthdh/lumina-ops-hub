@@ -281,3 +281,9 @@ Edge functions changed (deploy separately, owner's yes): polymarket-trade, gener
 Free / cheapest options for every paid piece: docs/FREE_ALTERNATIVES.md.
 
 Rollback: close the PR or revert the merge commits; no database changes in this branch.
+
+### Agents tab (Dec 28)
+- New sidebar tab "Agents" (src/components/AgentsTab.tsx, content in src/lib/agentBlueprint.ts): one card per money method with its planned agents, schedule, free tools, what it shows on the dashboard and what needs the owner's yes; Ops Director card; setup steps; switch-on order.
+- Every agent is labelled NOT RUNNING: nothing is scheduled yet. Job 8 (MT5) shows RETIRED.
+- Approval Inbox reads pending_actions rows with status 'pending' and lets the owner Approve or Reject (confirm dialog, admin-only under RLS). Approving only records the decision; no agent exists yet to act on it. Bets, trades and crypto moves are never queued.
+- No database, env or production change.
