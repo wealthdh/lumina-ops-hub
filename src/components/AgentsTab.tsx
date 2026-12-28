@@ -10,6 +10,62 @@ import {
   BLUEPRINT, CHAINS, MONEY_AGENT, OPS_DIRECTOR, RESEARCH_AGENT, SETUP_STEPS, TAB_AGENTS, type TabAgent,
 } from '../lib/agentBlueprint'
 
+// The board below is shared by every command center (Ops Hub, X Income Lab, ...).
+// Each center passes its own workers, overseer, money and research agents.
+export interface BoardMeta {
+  name: string
+  does: string
+  schedule: string
+  needs?: string
+}
+
+export interface BoardMethod {
+  num: number
+  title: string
+  firstTarget: string
+  retired?: boolean
+}
+
+export interface AgentBoardConfig {
+  title: string
+  intro: string
+  agents: TabAgent[]
+  director: BoardMeta
+  money: BoardMeta
+  research: BoardMeta
+  setupSteps: string[]
+  /** Support agents switched on in week 1, by name. */
+  weekOneSupport: string[]
+  chains: string[]
+  methods: BoardMethod[]
+  methodsHeading: string
+  /** How a worker's methods are labelled on its card, e.g. "Methods" or "Idea". */
+  methodWord: string
+  /** Label before each method's target in the list, e.g. "first target". */
+  targetLabel: string
+  /** Only approvals whose action_type starts with this show in this board's inbox. */
+  approvalPrefix?: string
+  /** Extra setup line naming the tables this board needs. */
+  tablesStep: string
+}
+
+export const OPS_BOARD: AgentBoardConfig = {
+  title: 'Agents',
+  intro: `One worker per tab (${TAB_AGENTS.length}), plus the Ops Director, the Money Agent and the Research + Skills agent, covering ${BLUEPRINT.filter((j) => j.state !== 'retired').length} money methods. Each worker reports its work, progress and confirmed earnings here, and this page refreshes itself every minute. None is switched on yet.`,
+  agents: TAB_AGENTS,
+  director: OPS_DIRECTOR,
+  money: MONEY_AGENT,
+  research: RESEARCH_AGENT,
+  setupSteps: SETUP_STEPS,
+  weekOneSupport: ['Ops Director', 'Money Agent', 'Research + Skills Agent'],
+  chains: [...CHAINS, "The Research agent's adopted ideas go into the matching worker's plan the next day."],
+  methods: BLUEPRINT.map((j) => ({ num: j.num, title: j.title, firstTarget: j.firstTarget, retired: j.state === 'retired' })),
+  methodsHeading: 'Money methods and their workers',
+  methodWord: 'Methods',
+  targetLabel: 'first target',
+  tablesStep: 'Say yes to creating the agent tables (runs, suggestions, skills)',
+}
+
 // How it works
 // - One worker agent per Ops Hub tab. Each run (server side) writes a row to agent_runs.
 // - The Ops Director view below reads those rows and flags workers that stalled,
@@ -53,7 +109,7 @@ interface PendingAction {
 const DAY = 24 * 3600 * 1000
 const REFRESH = 60_000
 
-function useAgentRuns() {
+export function useAgentRuns() {
   return useQuery<{ rows: AgentRun[]; error: string | null }>({
     queryKey: ['agent_runs'],
     queryFn: async () => {
@@ -71,7 +127,7 @@ function useAgentRuns() {
   })
 }
 
-function useSuggestions() {
+export function useSuggestions() {
   return useQuery<{ rows: Suggestion[]; error: string | null }>({
     queryKey: ['agent_suggestions'],
     queryFn: async () => {
@@ -98,7 +154,7 @@ interface Skill {
   created_at: string
 }
 
-function useSkills() {
+export function useSkills() {
   return useQuery<{ rows: Skill[]; error: string | null }>({
     queryKey: ['agent_skills'],
     queryFn: async () => {
@@ -114,14 +170,16 @@ function useSkills() {
   })
 }
 
-function usePendingApprovals() {
+function usePendingApprovals(prefix?: string) {
   return useQuery<{ rows: PendingAction[]; error: string | null }>({
-    queryKey: ['agents_pending_actions'],
+    queryKey: ['agents_pending_actions', prefix ?? 'all'],
     queryFn: async () => {
-      const { data, error } = await supabase
+      let q = supabase
         .from('pending_actions')
         .select('id, created_at, action_type, display_name, reason, status')
         .eq('status', 'pending')
+      if (prefix) q = q.like('action_type', `${prefix}%`)
+      const { data, error } = await q
         .order('created_at', { ascending: true })
         .limit(50)
       if (error) return { rows: [], error: error.message }
@@ -131,9 +189,9 @@ function usePendingApprovals() {
   })
 }
 
-type Health = 'not-started' | 'ok' | 'stalled' | 'failed' | 'not-earning' | 'losing-money'
+export type Health = 'not-started' | 'ok' | 'stalled' | 'failed' | 'not-earning' | 'losing-money'
 
-const HEALTH_LABEL: Record<Health, { text: string; cls: string }> = {
+export const HEALTH_LABEL: Record<Health, { text: string; cls: string }> = {
   'not-started': { text: 'NOT STARTED', cls: 'badge-gold' },
   ok: { text: 'ON TRACK', cls: 'badge-success' },
   stalled: { text: 'STALLED', cls: 'badge-danger' },
@@ -142,7 +200,7 @@ const HEALTH_LABEL: Record<Health, { text: string; cls: string }> = {
   'losing-money': { text: 'COSTS MORE THAN IT EARNS', cls: 'badge-danger' },
 }
 
-interface AgentStats {
+export interface AgentStats {
   health: Health
   lastRun: AgentRun | null
   itemsToday: number
@@ -151,7 +209,7 @@ interface AgentStats {
   recent: AgentRun[]
 }
 
-function statsFor(agentId: string, cadenceHours: number, earns: boolean, runs: AgentRun[]): AgentStats {
+export function statsFor(agentId: string, cadenceHours: number, earns: boolean, runs: AgentRun[]): AgentStats {
   const mine = runs.filter((r) => r.agent_id === agentId)
   const lastRun = mine[0] ?? null
   const now = Date.now()
@@ -174,29 +232,29 @@ const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short',
 
 // ─── Ops Director monitor ────────────────────────────────────────────────────
 
-function DirectorPanel({ stats, runsError }: { stats: Map<string, AgentStats>; runsError: string | null }) {
+export function DirectorPanel({ stats, runsError, agents, director }: { stats: Map<string, AgentStats>; runsError: string | null; agents: TabAgent[]; director: BoardMeta }) {
   const counts = { ok: 0, problem: 0, notStarted: 0 }
   let revenue = 0
-  for (const a of TAB_AGENTS) {
+  for (const a of agents) {
     const s = stats.get(a.id)!
     revenue += s.revenue7d
     if (s.health === 'not-started') counts.notStarted++
     else if (s.health === 'ok') counts.ok++
     else counts.problem++
   }
-  const flagged = TAB_AGENTS.filter((a) => ['stalled', 'failed', 'not-earning', 'losing-money'].includes(stats.get(a.id)!.health))
+  const flagged = agents.filter((a) => ['stalled', 'failed', 'not-earning', 'losing-money'].includes(stats.get(a.id)!.health))
 
   return (
     <div className="bg-lumina-card border border-lumina-border rounded-lg p-5">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-bold text-lumina-text flex items-center gap-2">
-          <Activity className="w-5 h-5 text-lumina-pulse" /> {OPS_DIRECTOR.name}
+          <Activity className="w-5 h-5 text-lumina-pulse" /> {director.name}
         </h2>
         <span className="text-xs text-lumina-muted flex items-center gap-1">
-          <CalendarClock className="w-3.5 h-3.5" /> {OPS_DIRECTOR.schedule}
+          <CalendarClock className="w-3.5 h-3.5" /> {director.schedule}
         </span>
       </div>
-      <p className="text-sm text-lumina-muted mb-4">{OPS_DIRECTOR.does}</p>
+      <p className="text-sm text-lumina-muted mb-4">{director.does}</p>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
         {[
@@ -235,8 +293,8 @@ function DirectorPanel({ stats, runsError }: { stats: Map<string, AgentStats>; r
 
 // ─── Approval Inbox ──────────────────────────────────────────────────────────
 
-function ApprovalInbox() {
-  const { data, isLoading, refetch } = usePendingApprovals()
+export function ApprovalInbox({ prefix }: { prefix?: string } = {}) {
+  const { data, isLoading, refetch } = usePendingApprovals(prefix)
   const [busy, setBusy] = useState<string | null>(null)
   const rows = data?.rows ?? []
 
@@ -307,9 +365,9 @@ function ApprovalInbox() {
 
 // ─── Research agent ──────────────────────────────────────────────────────────
 
-function ResearchPanel({ suggestions, error, onChanged }: { suggestions: Suggestion[]; error: string | null; onChanged: () => void }) {
-  const fresh = suggestions.filter((s) => s.status === 'new')
-  const name = (id: string) => TAB_AGENTS.find((a) => a.id === id)?.name ?? id
+function ResearchPanel({ suggestions, error, onChanged, agents, research }: { suggestions: Suggestion[]; error: string | null; onChanged: () => void; agents: TabAgent[]; research: BoardMeta }) {
+  const fresh = suggestions.filter((s) => s.status === 'new' && agents.some((a) => a.id === s.agent_id))
+  const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id
 
   async function mark(s: Suggestion, status: 'adopted' | 'dismissed') {
     const { error: e } = await supabase
@@ -324,14 +382,14 @@ function ResearchPanel({ suggestions, error, onChanged }: { suggestions: Suggest
     <div className="bg-lumina-card border border-lumina-border rounded-lg p-5 h-full">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-bold text-lumina-text flex items-center gap-2">
-          <Lightbulb className="w-5 h-5 text-lumina-gold" /> {RESEARCH_AGENT.name}
+          <Lightbulb className="w-5 h-5 text-lumina-gold" /> {research.name}
         </h2>
         <span className="text-xs text-lumina-muted flex items-center gap-1">
-          <CalendarClock className="w-3.5 h-3.5" /> {RESEARCH_AGENT.schedule}
+          <CalendarClock className="w-3.5 h-3.5" /> {research.schedule}
         </span>
       </div>
-      <p className="text-sm text-lumina-muted">{RESEARCH_AGENT.does}</p>
-      <p className="text-[11px] text-lumina-dim mt-1 mb-3">Needs: {RESEARCH_AGENT.needs}</p>
+      <p className="text-sm text-lumina-muted">{research.does}</p>
+      {research.needs ? <p className="text-[11px] text-lumina-dim mt-1 mb-3">Needs: {research.needs}</p> : <div className="mb-3" />}
       {error ? (
         <p className="text-xs text-lumina-muted">No suggestions yet: needs the agent_suggestions table (migration in this update, not applied).</p>
       ) : fresh.length === 0 ? (
@@ -357,20 +415,20 @@ function ResearchPanel({ suggestions, error, onChanged }: { suggestions: Suggest
 
 // ─── Money Agent (bookkeeper) ────────────────────────────────────────────────
 
-function MoneyPanel({ stats }: { stats: Map<string, AgentStats> }) {
-  const rows = TAB_AGENTS.map((a) => ({ a, s: stats.get(a.id)! }))
+function MoneyPanel({ stats, agents, money: meta }: { stats: Map<string, AgentStats>; agents: TabAgent[]; money: BoardMeta }) {
+  const rows = agents.map((a) => ({ a, s: stats.get(a.id)! }))
   const anyData = rows.some((r) => r.s.lastRun)
   return (
     <div className="bg-lumina-card border border-lumina-border rounded-lg p-5 h-full">
       <div className="flex items-center justify-between mb-1">
         <h2 className="text-lg font-bold text-lumina-text flex items-center gap-2">
-          <DollarSign className="w-5 h-5 text-lumina-success" /> {MONEY_AGENT.name}
+          <DollarSign className="w-5 h-5 text-lumina-success" /> {meta.name}
         </h2>
         <span className="text-xs text-lumina-muted flex items-center gap-1">
-          <CalendarClock className="w-3.5 h-3.5" /> {MONEY_AGENT.schedule}
+          <CalendarClock className="w-3.5 h-3.5" /> {meta.schedule}
         </span>
       </div>
-      <p className="text-sm text-lumina-muted mb-3">{MONEY_AGENT.does}</p>
+      <p className="text-sm text-lumina-muted mb-3">{meta.does}</p>
       {!anyData ? (
         <p className="text-xs text-lumina-muted">No numbers yet: no worker has run.</p>
       ) : (
@@ -404,9 +462,9 @@ function MoneyPanel({ stats }: { stats: Map<string, AgentStats> }) {
 
 // ─── Skills (weekly, by the Research + Skills agent) ─────────────────────────
 
-function SkillsPanel({ skills, error, onChanged }: { skills: Skill[]; error: string | null; onChanged: () => void }) {
-  const name = (id: string) => TAB_AGENTS.find((a) => a.id === id)?.name ?? id
-  const changes = skills.filter((k) => k.version > 1).slice(0, 6)
+function SkillsPanel({ skills, error, onChanged, agents, researchName }: { skills: Skill[]; error: string | null; onChanged: () => void; agents: TabAgent[]; researchName: string }) {
+  const name = (id: string) => agents.find((a) => a.id === id)?.name ?? id
+  const changes = skills.filter((k) => k.version > 1 && agents.some((a) => a.id === k.agent_id)).slice(0, 6)
 
   async function rollback(k: Skill) {
     const prev = skills.find((x) => x.agent_id === k.agent_id && x.version === k.version - 1)
@@ -425,7 +483,7 @@ function SkillsPanel({ skills, error, onChanged }: { skills: Skill[]; error: str
         <BookOpen className="w-5 h-5 text-lumina-gold" /> Skill updates
       </h2>
       <p className="text-xs text-lumina-muted mb-3">
-        Each worker follows its own skill file. Once a week the Research + Skills agent updates one only where a
+        Each worker follows its own skill file. Once a week the {researchName} updates one only where a
         tested change did better on real numbers. Old versions stay, so you can roll back.
       </p>
       {error ? (
@@ -469,7 +527,7 @@ function SkillsPanel({ skills, error, onChanged }: { skills: Skill[]; error: str
 
 // ─── Worker card (one per tab) ───────────────────────────────────────────────
 
-function WorkerCard({ agent, s, ideas, skillVersion }: { agent: TabAgent; s: AgentStats; ideas: number; skillVersion: number }) {
+export function WorkerCard({ agent, s, ideas, skillVersion, methodWord = 'Methods' }: { agent: TabAgent; s: AgentStats; ideas: number; skillVersion: number; methodWord?: string }) {
   const h = HEALTH_LABEL[s.health]
   return (
     <div className="bg-lumina-card border border-lumina-border rounded-lg p-4 flex flex-col gap-2">
@@ -521,7 +579,7 @@ function WorkerCard({ agent, s, ideas, skillVersion }: { agent: TabAgent; s: Age
 
       <div className="flex items-center justify-between text-xs text-lumina-muted">
         <span className="flex items-center gap-1"><CalendarClock className="w-3.5 h-3.5" /> {agent.schedule}</span>
-        <span>Skill v{skillVersion} · {agent.methods.length ? `Methods ${agent.methods.map((m) => `#${m}`).join(' ')}` : 'All methods'}</span>
+        <span>Skill v{skillVersion} · {agent.methods.length ? `${methodWord} ${agent.methods.map((m) => `#${m}`).join(' ')}` : `All ${methodWord.toLowerCase()}`}</span>
       </div>
 
       <div className="text-xs rounded-md px-3 py-2 border border-lumina-pulse/30 bg-lumina-pulse/10 text-lumina-pulse flex items-start gap-2">
@@ -534,7 +592,8 @@ function WorkerCard({ agent, s, ideas, skillVersion }: { agent: TabAgent; s: Age
 
 // ─── Tab ─────────────────────────────────────────────────────────────────────
 
-export default function AgentsTab() {
+export function AgentBoard({ config }: { config: AgentBoardConfig }) {
+  const { agents } = config
   const runsQ = useAgentRuns()
   const sugQ = useSuggestions()
   const skillsQ = useSkills()
@@ -544,45 +603,40 @@ export default function AgentsTab() {
 
   const stats = useMemo(() => {
     const m = new Map<string, AgentStats>()
-    for (const a of TAB_AGENTS) m.set(a.id, statsFor(a.id, a.cadenceHours, a.earns, runs))
+    for (const a of agents) m.set(a.id, statsFor(a.id, a.cadenceHours, a.earns, runs))
     return m
-  }, [runs])
-
-  const methods = BLUEPRINT.filter((j) => j.state !== 'retired')
+  }, [runs, agents])
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-lumina-text flex items-center gap-2">
-          <Bot className="w-6 h-6 text-lumina-pulse" /> Agents
+          <Bot className="w-6 h-6 text-lumina-pulse" /> {config.title}
         </h1>
-        <p className="text-sm text-lumina-muted mt-1">
-          One worker per tab ({TAB_AGENTS.length}), plus the Ops Director, the Money Agent and the Research + Skills agent, covering{' '}
-          {methods.length} money methods. Each worker reports its work, progress and confirmed earnings here, and
-          this page refreshes itself every minute. None is switched on yet.
-        </p>
+        <p className="text-sm text-lumina-muted mt-1">{config.intro}</p>
       </div>
 
-      <DirectorPanel stats={stats} runsError={runsQ.data?.error ?? null} />
+      <DirectorPanel stats={stats} runsError={runsQ.data?.error ?? null} agents={agents} director={config.director} />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ApprovalInbox />
-        <MoneyPanel stats={stats} />
+        <ApprovalInbox prefix={config.approvalPrefix} />
+        <MoneyPanel stats={stats} agents={agents} money={config.money} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <ResearchPanel suggestions={suggestions} error={sugQ.data?.error ?? null} onChanged={() => void sugQ.refetch()} />
-        <SkillsPanel skills={skills} error={skillsQ.data?.error ?? null} onChanged={() => void skillsQ.refetch()} />
+        <ResearchPanel suggestions={suggestions} error={sugQ.data?.error ?? null} onChanged={() => void sugQ.refetch()} agents={agents} research={config.research} />
+        <SkillsPanel skills={skills} error={skillsQ.data?.error ?? null} onChanged={() => void skillsQ.refetch()} agents={agents} researchName={config.research.name} />
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {TAB_AGENTS.map((a) => (
+        {agents.map((a) => (
           <WorkerCard
             key={a.id}
             agent={a}
             s={stats.get(a.id)!}
             ideas={suggestions.filter((x) => x.agent_id === a.id && x.status === 'new').length}
             skillVersion={skills.find((k) => k.agent_id === a.id && k.active)?.version ?? 1}
+            methodWord={config.methodWord}
           />
         ))}
       </div>
@@ -593,8 +647,8 @@ export default function AgentsTab() {
             <ListChecks className="w-5 h-5 text-lumina-pulse" /> Set up first (yours)
           </h2>
           <ol className="list-decimal list-inside space-y-1.5 text-sm text-lumina-muted">
-            {SETUP_STEPS.map((s) => <li key={s}>{s}</li>)}
-            <li>Say yes to creating the agent tables (runs, suggestions, skills)</li>
+            {config.setupSteps.map((s) => <li key={s}>{s}</li>)}
+            <li>{config.tablesStep}</li>
           </ol>
         </div>
         <div className="bg-lumina-card border border-lumina-border rounded-lg p-5">
@@ -605,7 +659,7 @@ export default function AgentsTab() {
             {[1, 2, 3, 4].map((w) => (
               <li key={w}>
                 <span className="text-lumina-text font-medium">Week {w}: </span>
-                {[...(w === 1 ? ['Ops Director', 'Money Agent', 'Research + Skills Agent'] : []), ...TAB_AGENTS.filter((a) => a.week === w).map((a) => a.name)].join(', ')}
+                {[...(w === 1 ? config.weekOneSupport : []), ...agents.filter((a) => a.week === w).map((a) => a.name)].join(', ') || '—'}
               </li>
             ))}
           </ul>
@@ -615,26 +669,29 @@ export default function AgentsTab() {
             <Link2 className="w-5 h-5 text-lumina-pulse" /> How they work together
           </h2>
           <ul className="space-y-1.5 text-sm text-lumina-muted">
-            {CHAINS.map((c) => <li key={c}>{c}</li>)}
-            <li>The Research agent's adopted ideas go into the matching worker's plan the next day.</li>
+            {config.chains.map((c) => <li key={c}>{c}</li>)}
           </ul>
         </div>
       </div>
 
       <div className="bg-lumina-card border border-lumina-border rounded-lg p-5">
-        <h2 className="text-lg font-bold text-lumina-text mb-3">Money methods and their workers</h2>
+        <h2 className="text-lg font-bold text-lumina-text mb-3">{config.methodsHeading}</h2>
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-          {BLUEPRINT.map((j) => (
-            <li key={j.num} className={clsx('text-lumina-muted', j.state === 'retired' && 'opacity-60')}>
+          {config.methods.map((j) => (
+            <li key={j.num} className={clsx('text-lumina-muted', j.retired && 'opacity-60')}>
               <span className="text-lumina-text font-medium">#{j.num} {j.title}: </span>
-              {j.state === 'retired'
+              {j.retired
                 ? 'retired'
-                : TAB_AGENTS.filter((a) => a.methods.includes(j.num)).map((a) => a.name).join(', ') || '—'}
-              {j.state !== 'retired' && <span className="text-lumina-dim"> · first target {j.firstTarget}</span>}
+                : agents.filter((a) => a.methods.includes(j.num)).map((a) => a.name).join(', ') || '—'}
+              {!j.retired && <span className="text-lumina-dim"> · {config.targetLabel} {j.firstTarget}</span>}
             </li>
           ))}
         </ul>
       </div>
     </div>
   )
+}
+
+export default function AgentsTab() {
+  return <AgentBoard config={OPS_BOARD} />
 }

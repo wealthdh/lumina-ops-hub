@@ -294,3 +294,16 @@ Rollback: close the PR or revert the merge commits; no database changes in this 
 - Skill files v1 for every agent: agents/skills/*.md. Live versions are meant to live in agent_skills (versioned, one active per agent).
 - Migration supabase/migrations/20261228000000_agent_runs.sql (+ rollback) creates agent_runs (with cost_usd), agent_suggestions, agent_skills, admin-only read/update RLS; service role writes. NOT APPLIED: needs the owner's yes. Until then the tab shows every worker as not started.
 - Not built yet: the scheduled runners that do each worker's job and write agent_runs. Page refreshes every minute.
+
+### X Income command center (Dec 28, owner's call)
+Branch `feat/x-income-center`, stacked on `fix/full-audit`. Draft PR, not merged, not deployed to production.
+
+- A second command center inside the same app, for the 10 income ideas from the owner's X bookmarks and likes. Open it with "Switch to X Income" at the top of the Ops Hub sidebar, or the address `#x-income`. Same look, same sign-in, own sidebar.
+- Tabs: Command Center (all 10 ideas with status, progress, next 3 moves, approval inbox, confirmed earnings), Agents, one tab per idea (first steps checklist, sign-ups to open, what needs the owner's yes, risk, its worker agent, R&D ideas), Sign-ups & Yeses (every account across all ideas, in one list).
+- Content: src/income/ideas.ts (outline only, because the repo is public; full launch kits stay in the owner's private files). Progress: src/income/progress.ts, kept in the browser (localStorage `x-income-lab-progress-v1`) until the progress table exists.
+- Agents (src/income/agents.ts): one worker per idea (10), Chief of Staff (overseer), Money Agent (bookkeeper), R&D Department (research + weekly skill updates, read-only on X, rollback kept). Skill files v1: agents/skills/x-income/*.md. They reuse agent_runs / agent_suggestions / agent_skills with ids starting `x-`, and queue approvals in pending_actions with action_type starting `x_`; this center's inbox shows only those.
+- The Agents tab is now one shared board (`AgentBoard` in src/components/AgentsTab.tsx) that both centers configure (`OPS_BOARD`, `X_BOARD`). The Ops Hub Agents tab looks and works as before.
+- Migration supabase/migrations/20261228010000_x_income_progress.sql (+ rollback): x_income_progress, admin-only RLS. NOT APPLIED: needs the owner's yes.
+- No new env vars, no new packages, no edge functions, no production change. Nothing posts, spends, sends or signs up.
+- Not built yet (same as the Ops Hub agents): the scheduled runners that do each worker's job and write agent_runs.
+- Rollback: close the PR; no database change in this branch.

@@ -2,7 +2,7 @@ import {
   LayoutDashboard, Users, Shield, GitBranch,
   Video, TrendingUp, DollarSign, ChevronLeft, ChevronRight,
   Activity, Cpu, History, Sun, Moon, Bell,
-  Megaphone, Bot, BrainCircuit, GraduationCap, Landmark, BarChart2, Settings as SettingsIcon,
+  Megaphone, Bot, BrainCircuit, GraduationCap, Landmark, BarChart2, Settings as SettingsIcon, ArrowLeftRight,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useNotificationPermission } from '../hooks/useNotifications'
@@ -15,6 +15,8 @@ interface SidebarProps {
   onToggle: () => void
   isDark?: boolean
   onThemeToggle?: () => void
+  /** Opens the X Income command center. */
+  onSwitchCenter?: () => void
 }
 
 function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
@@ -65,7 +67,7 @@ const NAV_ITEMS = [
   { id: 'settings',       label: 'Settings',            icon: SettingsIcon },
 ]
 
-export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, isDark = true, onThemeToggle }: SidebarProps) {
+export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, isDark = true, onThemeToggle, onSwitchCenter }: SidebarProps) {
   const { permission, request } = useNotificationPermission()
 
   return (
@@ -89,6 +91,19 @@ export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, i
           </div>
         )}
       </div>
+
+      {onSwitchCenter && (
+        <div className="px-2 pt-3">
+          <button
+            onClick={onSwitchCenter}
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-xs text-lumina-dim hover:text-lumina-gold hover:bg-lumina-card border border-lumina-border"
+            title="Switch to the X Income command center"
+          >
+            <ArrowLeftRight size={16} className="flex-shrink-0" />
+            {!collapsed && <span>Switch to X Income</span>}
+          </button>
+        </div>
+      )}
 
       {/* Nav */}
       <nav className="flex-1 py-4 space-y-1 px-2 overflow-y-auto">
