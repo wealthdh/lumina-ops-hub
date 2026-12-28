@@ -70,7 +70,7 @@ export const X_BOARD: AgentBoardConfig = {
   methodWord: 'Idea',
   targetLabel: 'first dollar in',
   approvalPrefix: 'x_',
-  tablesStep: 'Say yes to creating the agent tables (shared with the Ops Hub) and the progress table',
+  tablesStep: 'Say yes to creating the progress table (the agent tables already exist)',
 }
 
 export const workerForIdea = (rank: number) => X_WORKERS.find((w) => w.methods.includes(rank))

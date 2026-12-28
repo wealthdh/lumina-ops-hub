@@ -295,6 +295,11 @@ Rollback: close the PR or revert the merge commits; no database changes in this 
 - Migration supabase/migrations/20261228000000_agent_runs.sql (+ rollback) creates agent_runs (with cost_usd), agent_suggestions, agent_skills, admin-only read/update RLS; service role writes. NOT APPLIED: needs the owner's yes. Until then the tab shows every worker as not started.
 - Not built yet: the scheduled runners that do each worker's job and write agent_runs. Page refreshes every minute.
 
+### Sign-in recovery + agent tables (Dec 28)
+- Agent tables created live in Supabase on the owner's yes (agent_runs, agent_suggestions, agent_skills; RLS on; admin read/update policies). Verified: RLS true on all three, 1/2/2 policies. Nothing else changed.
+- Sign-in page: "Forgot password?" sends a Supabase reset link to the typed address (redirectTo = current site). After opening the link the app shows "Choose a new password" (supabase.auth.updateUser). Owner sets the password himself.
+- Blocker found: Supabase Auth Site URL is http://localhost:3000 and the Redirect URLs list is empty, so any reset email currently points to localhost. Needs the owner's yes to set Site URL to the Ops Hub address and/or add the preview address to Redirect URLs.
+
 ### X Income command center (Dec 28, owner's call)
 Branch `feat/x-income-center`, stacked on `fix/full-audit`. Draft PR, not merged, not deployed to production.
 
@@ -305,5 +310,6 @@ Branch `feat/x-income-center`, stacked on `fix/full-audit`. Draft PR, not merged
 - The Agents tab is now one shared board (`AgentBoard` in src/components/AgentsTab.tsx) that both centers configure (`OPS_BOARD`, `X_BOARD`). The Ops Hub Agents tab looks and works as before.
 - Migration supabase/migrations/20261228010000_x_income_progress.sql (+ rollback): x_income_progress, admin-only RLS. NOT APPLIED: needs the owner's yes.
 - No new env vars, no new packages, no edge functions, no production change. Nothing posts, spends, sends or signs up.
+- The shared agent tables now exist (created on the owner's yes, see above), so worker runs will show here once runners exist.
 - Not built yet (same as the Ops Hub agents): the scheduled runners that do each worker's job and write agent_runs.
 - Rollback: close the PR; no database change in this branch.

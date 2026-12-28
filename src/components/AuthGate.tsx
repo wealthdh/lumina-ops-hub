@@ -29,6 +29,8 @@ function readStoredSession(): Session | null {
 export default function AuthGate({ children }: AuthGateProps) {
   const [session, setSession] = useState<Session | null>(() => readStoredSession())
   const [checking, setChecking] = useState(true)
+  // A password-reset email link lands here with type=recovery in the URL hash.
+  const [recovering, setRecovering] = useState(() => window.location.hash.includes('type=recovery'))
 
   // ── Restore / refresh session on mount ───────────────────────────────────
   useEffect(() => {
@@ -57,7 +59,8 @@ export default function AuthGate({ children }: AuthGateProps) {
       })
     }
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
       setSession(session)
     })
 
@@ -76,6 +79,10 @@ export default function AuthGate({ children }: AuthGateProps) {
     return <LoginScreen />
   }
 
+  if (recovering) {
+    return <SetPasswordScreen onDone={() => { setRecovering(false); window.history.replaceState(null, '', window.location.pathname) }} />
+  }
+
   return <>{children}</>
 }
 
@@ -87,7 +94,7 @@ function LoginScreen() {
   const [showPw, setShowPw]       = useState(false)
   const [loading, setLoading]     = useState(false)
   const [error, setError]         = useState<string | null>(null)
-  const [mode, setMode]           = useState<'login' | 'signup'>('login')
+  const [mode, setMode]           = useState<'login' | 'signup' | 'reset'>('login')
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
@@ -97,7 +104,14 @@ function LoginScreen() {
     setLoading(true)
 
     try {
-      if (mode === 'login') {
+      if (mode === 'reset') {
+        // Sends a reset link to this address if it has an account. The link returns to this site
+        // only if this address is in Supabase Auth's allowed redirect URLs (else the Site URL).
+        const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
+        if (error) throw error
+        setSuccessMsg('If that email has an account, a reset link is on its way. Open it on this device.')
+        setMode('login')
+      } else if (mode === 'login') {
         const { error } = await supabase.auth.signInWithPassword({ email, password })
         if (error) throw error
         // onAuthStateChange in AuthGate will update session → re-render children
@@ -133,7 +147,7 @@ function LoginScreen() {
           <div className="flex items-center gap-2 mb-6">
             <Lock size={14} className="text-lumina-pulse" />
             <h2 className="text-lumina-text font-semibold text-sm">
-              {mode === 'login' ? 'Sign in to your account' : 'Create account'}
+              {mode === 'login' ? 'Sign in to your account' : mode === 'reset' ? 'Reset your password' : 'Create account'}
             </h2>
           </div>
 
@@ -167,7 +181,7 @@ function LoginScreen() {
             </div>
 
             {/* Password */}
-            <div>
+            {mode !== 'reset' && <div>
               <label className="text-xs text-lumina-dim block mb-1">Password</label>
               <div className="relative">
                 <Lock size={13} className="absolute left-3 top-2.5 text-lumina-dim pointer-events-none" />
@@ -188,7 +202,7 @@ function LoginScreen() {
                   {showPw ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>
               </div>
-            </div>
+            </div>}
 
             <button
               type="submit"
@@ -196,9 +210,17 @@ function LoginScreen() {
               className="btn-pulse w-full flex items-center justify-center gap-2"
             >
               {loading && <Loader size={13} className="animate-spin" />}
-              {mode === 'login' ? 'Sign In' : 'Create Account'}
+              {mode === 'login' ? 'Sign In' : mode === 'reset' ? 'Email me a reset link' : 'Create Account'}
             </button>
           </form>
+
+          <button
+            type="button"
+            onClick={() => { setError(null); setSuccessMsg(null); setMode(mode === 'reset' ? 'login' : 'reset') }}
+            className="mt-3 w-full text-center text-xs text-lumina-pulse hover:underline"
+          >
+            {mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}
+          </button>
 
           {/* Public sign-up is disabled (Supabase Auth setting + admin allowlist). */}
           <p className="mt-4 text-center text-xs text-lumina-dim">Access is limited to authorized accounts.</p>
@@ -208,6 +230,55 @@ function LoginScreen() {
         <p className="text-center text-lumina-muted text-xs mt-4">
           Connects to your Supabase project - RLS-protected
         </p>
+      </div>
+    </div>
+  )
+}
+
+// ── Set a new password (after opening a reset link) ───────────────────────────
+
+function SetPasswordScreen({ onDone }: { onDone: () => void }) {
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm]   = useState('')
+  const [loading, setLoading]   = useState(false)
+  const [error, setError]       = useState<string | null>(null)
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError(null)
+    if (password.length < 8) { setError('Use at least 8 characters.'); return }
+    if (password !== confirm) { setError("The two passwords don't match."); return }
+    setLoading(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error) throw error
+      onDone()
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Could not set the password')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const input = 'w-full bg-lumina-bg border border-lumina-border rounded-lg px-3 py-2 text-sm text-lumina-text placeholder-lumina-muted focus:border-lumina-pulse outline-none'
+  return (
+    <div className="flex h-screen items-center justify-center bg-lumina-bg px-4">
+      <div className="w-full max-w-sm card-glow border-lumina-pulse/20 p-6">
+        <div className="flex items-center gap-2 mb-6">
+          <Lock size={14} className="text-lumina-pulse" />
+          <h2 className="text-lumina-text font-semibold text-sm">Choose a new password</h2>
+        </div>
+        {error && (
+          <div className="mb-4 p-3 rounded-lg bg-lumina-danger/10 border border-lumina-danger/30 text-lumina-danger text-xs">{error}</div>
+        )}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <input type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" className={input} />
+          <input type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="Type it again" className={input} />
+          <button type="submit" disabled={loading} className="btn-pulse w-full flex items-center justify-center gap-2">
+            {loading && <Loader size={13} className="animate-spin" />}
+            Save new password
+          </button>
+        </form>
       </div>
     </div>
   )
