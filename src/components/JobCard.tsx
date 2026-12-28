@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  TrendingUp, TrendingDown, Copy, DollarSign, AlertTriangle,
+  Copy, DollarSign, AlertTriangle,
   ChevronDown, ChevronUp, Play, Pause, X, CheckCircle, Clock, PlusCircle,
   BarChart2, Zap, ListChecks,
 } from 'lucide-react'
@@ -11,8 +11,9 @@ import { useUpdateJobStatus } from '../hooks/useJobs'
 import { useJobIncomeEntries } from '../hooks/useIncomeEntries'
 
 const STATUS_CONFIG = {
-  active:   { label: 'LIVE 24/7', classes: 'badge-success' },
-  scaling:  { label: 'SCALING 24/7', classes: 'badge-pulse' },
+  // Status is a label stored in ops_jobs. It does not start or run anything.
+  active:   { label: 'ACTIVE', classes: 'badge-success' },
+  scaling:  { label: 'SCALING', classes: 'badge-pulse' },
   paused:   { label: 'PAUSED',  classes: 'badge-gold' },
   killed:   { label: 'KILLED',  classes: 'badge-danger' },
   pending:  { label: 'PENDING', classes: 'badge bg-lumina-muted/20 text-lumina-dim' },
@@ -69,23 +70,17 @@ function ExpandedDetail({ job }: { job: Job }) {
         </div>
         <div className="grid grid-cols-2 gap-2 text-[11px]">
           <div className="bg-lumina-bg rounded-lg p-2">
-            <div className="text-lumina-muted mb-0.5">Daily Avg</div>
-            <div className="font-mono font-bold text-lumina-success">+${job.dailyProfit.toLocaleString()}</div>
+            <div className="text-lumina-muted mb-0.5">Logged today</div>
+            <div className="font-mono font-bold text-lumina-success">${job.dailyProfit.toLocaleString()}</div>
           </div>
           <div className="bg-lumina-bg rounded-lg p-2">
-            <div className="text-lumina-muted mb-0.5">Monthly</div>
+            <div className="text-lumina-muted mb-0.5">Logged this month</div>
             <div className="font-mono font-bold text-lumina-text">${job.monthlyProfit.toLocaleString()}</div>
           </div>
-          <div className="bg-lumina-bg rounded-lg p-2">
-            <div className="text-lumina-muted mb-0.5">Projected</div>
-            <div className={clsx('font-mono font-bold', job.projectedMonthly > job.monthlyProfit ? 'text-lumina-pulse' : 'text-lumina-dim')}>
-              ${job.projectedMonthly.toLocaleString()}
-            </div>
-          </div>
-          <div className="bg-lumina-bg rounded-lg p-2">
-            <div className="text-lumina-muted mb-0.5">ROI</div>
-            <div className="font-mono font-bold text-lumina-gold">{job.roi}%</div>
-          </div>
+        </div>
+        <div className="text-[10px] text-lumina-muted mt-1.5">
+          Only income you log (or a Stripe sale recorded by the webhook) counts here.
+          Risk, synergy and ROI scores are values typed into the database, not measured.
         </div>
       </div>
 
@@ -146,8 +141,6 @@ export default function JobCard({ job, rank, onCashOut }: JobCardProps) {
     job.synergyScore > 80 ? 'text-lumina-pulse' :
     job.synergyScore > 60 ? 'text-lumina-success' : 'text-lumina-dim'
 
-  const profitTrend = job.projectedMonthly > job.monthlyProfit
-
   return (
     <div className={clsx(
       'card-glow transition-all duration-200 hover:border-lumina-pulse/40',
@@ -165,41 +158,30 @@ export default function JobCard({ job, rank, onCashOut }: JobCardProps) {
         </div>
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <span className={clsx('badge', status.classes)}>{status.label}</span>
-          {(job.status === 'active' || job.status === 'scaling') && (
-            <div className="w-1.5 h-1.5 rounded-full bg-lumina-success animate-pulse-fast" title="Auto-executing 24/7" />
-          )}
         </div>
       </div>
 
       {/* Profit stats */}
-      <div className="grid grid-cols-3 gap-2 mb-3">
+      <div className="grid grid-cols-2 gap-2 mb-3">
         <div className="bg-lumina-bg/60 rounded-lg p-2">
-          <div className="stat-label mb-0.5">Daily</div>
-          <div className="font-mono font-bold text-lumina-success text-sm">
-            +${job.dailyProfit.toLocaleString()}
+          <div className="stat-label mb-0.5">Today</div>
+          <div className={clsx('font-mono font-bold text-sm', job.dailyProfit > 0 ? 'text-lumina-success' : 'text-lumina-dim')}>
+            ${job.dailyProfit.toLocaleString()}
           </div>
         </div>
         <div className="bg-lumina-bg/60 rounded-lg p-2">
-          <div className="stat-label mb-0.5">Monthly</div>
-          <div className="font-mono font-bold text-lumina-text text-sm">
+          <div className="stat-label mb-0.5">This month</div>
+          <div className={clsx('font-mono font-bold text-sm', job.monthlyProfit > 0 ? 'text-lumina-text' : 'text-lumina-dim')}>
             ${job.monthlyProfit.toLocaleString()}
-          </div>
-        </div>
-        <div className="bg-lumina-bg/60 rounded-lg p-2">
-          <div className="stat-label mb-0.5">Proj.</div>
-          <div className={clsx('font-mono font-bold text-sm flex items-center gap-0.5', profitTrend ? 'text-lumina-pulse' : 'text-lumina-dim')}>
-            {profitTrend ? <TrendingUp size={10} /> : <TrendingDown size={10} />}
-            ${job.projectedMonthly.toLocaleString()}
           </div>
         </div>
       </div>
 
-      {/* 24/7 Execution Status */}
+      {/* Honest execution status: the status column is a label only */}
       {(job.status === 'active' || job.status === 'scaling') && (
-        <div className="flex items-center gap-2 mb-3 px-2.5 py-1.5 rounded-lg bg-lumina-success/5 border border-lumina-success/20">
-          <div className="w-2 h-2 rounded-full bg-lumina-success animate-pulse-fast" />
-          <span className="text-[11px] font-semibold text-lumina-success">AUTO-EXECUTING 24/7</span>
-          <span className="text-[10px] text-lumina-dim ml-auto font-mono">Hands-off</span>
+        <div className="flex items-center gap-2 mb-3 px-2.5 py-1.5 rounded-lg bg-lumina-bg/60 border border-lumina-border">
+          <div className="w-2 h-2 rounded-full bg-lumina-dim" />
+          <span className="text-[11px] text-lumina-dim">Not running automatically. Status is a label.</span>
         </div>
       )}
 
@@ -264,9 +246,7 @@ export default function JobCard({ job, rank, onCashOut }: JobCardProps) {
           }}
         >
           <DollarSign size={12} />
-          {job.dailyProfit > 0
-            ? `Cash Out - $${job.dailyProfit.toLocaleString()}/day`
-            : 'Cash Out'}
+          Cash Out
         </button>
 
         <button
@@ -297,7 +277,7 @@ export default function JobCard({ job, rank, onCashOut }: JobCardProps) {
             title="Kill job permanently"
             disabled={updateStatus.isPending}
             onClick={() => {
-              if (window.confirm(`Kill "${job.name}"? This will stop all auto-tasks.`)) {
+              if (window.confirm(`Mark "${job.name}" as killed? This only changes its status label.`)) {
                 void updateStatus.mutate({ id: job.id, status: 'killed' })
               }
             }}

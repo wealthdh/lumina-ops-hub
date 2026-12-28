@@ -28,7 +28,10 @@ export function useCurrentUser() {
 // ─── Daily Briefing ───────────────────────────────────────────────────────────
 
 export function useTodayBriefing(): { data: DailyBriefing | null | undefined; isLoading: boolean } {
-  const today = new Date().toISOString().slice(0, 10)   // YYYY-MM-DD
+  // Local calendar date (YYYY-MM-DD). toISOString() is UTC, which picked
+  // tomorrow's record every evening in US time zones.
+  const now   = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 
   const { data, isLoading } = useQuery({
     queryKey: ['briefings', today],
@@ -55,7 +58,6 @@ export function useTodayBriefing(): { data: DailyBriefing | null | undefined; is
         },
       }
 
-      console.log('REAL DATA LOADED FROM SUPABASE: briefing', briefing.date)
       return briefing
     },
     refetchInterval: 60_000,

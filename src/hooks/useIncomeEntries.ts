@@ -141,6 +141,9 @@ export function useUGCEarnings() {
         .select('amount, entry_date')
         .eq('user_id', user.id)
         .not('creative_id', 'is', null)
+        // Entries that also carry a job_id are already counted in the per-job
+        // summary; counting them here too doubled Stripe sales.
+        .is('job_id', null)
 
       const now = new Date()
       const todayStr  = now.toISOString().slice(0, 10)

@@ -36,16 +36,17 @@ export function useJobs() {
       // Fetch real earnings in parallel
       const realEarnings = user ? await fetchRealEarnings(user.id) : new Map()
 
-      // Merge real earnings into job: if income_entries has data, use it; otherwise keep DB value
+      // Earnings shown on the dashboard come ONLY from logged income
+      // (income_entries). The ops_jobs daily/monthly/projected columns are
+      // seed values that nothing in the app updates, so they are not shown
+      // as earnings. A job with no logged income shows $0.
       function mergeEarnings(job: Job): Job {
         const real = realEarnings.get(job.id)
-        if (!real || (real.today === 0 && real.month === 0)) return job
         return {
           ...job,
-          dailyProfit:   real.today,
-          monthlyProfit: real.month,
-          // Recalculate projectedMonthly as 1.2× current month pace
-          projectedMonthly: Math.round(real.month * 1.2),
+          dailyProfit:      real?.today ?? 0,
+          monthlyProfit:    real?.month ?? 0,
+          projectedMonthly: 0,
         }
       }
 
@@ -79,6 +80,7 @@ export function useJobs() {
           roi:              row.roi            ?? 0,
           cashOutUrl:       row.cash_out_url  ?? undefined,
           cloneUrl:         row.clone_url     ?? undefined,
+          description:      (row as { description?: string | null }).description ?? undefined,
           tasks:            (row.auto_tasks ?? []).map((t: Record<string, unknown>) => ({
             id:               t.id,
             jobId:            t.job_id,
