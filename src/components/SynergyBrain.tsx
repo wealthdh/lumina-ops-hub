@@ -1,14 +1,13 @@
 /**
- * Cross-Job Synergy Brain (merged with AI Risk Radar)
+ * Cross-Job Synergy Brain — synergy links + stored job scores
  * Data: live from synergy_links + ops_jobs Supabase tables
  */
-import { useState } from 'react'
 import { GitBranch, AlertTriangle, TrendingUp, X, CheckCircle, Loader } from 'lucide-react'
 import { useSynergies, useToggleSynergy, useJobs } from '../hooks/useSupabaseData'
 import { RadarChart, Radar, PolarGrid, PolarAngleAxis, ResponsiveContainer, Tooltip } from 'recharts'
 import clsx from 'clsx'
 
-// Kill recommendations — populated by real Synergy Brain analysis only
+// Kill recommendations — no analysis produces these yet, so the list is empty and the section is hidden
 const KILL_RECOMMENDATIONS: { jobId: string; jobName: string; reason: string; monthlyLoss: number; redirectTo: string }[] = []
 
 export default function SynergyBrain() {
@@ -28,7 +27,8 @@ export default function SynergyBrain() {
   }))
 
   function handleToggle(id: string, current: boolean) {
-    void toggleSynergy.mutateAsync({ id, active: !current })
+    // mutate (not a voided mutateAsync) so a failed write shows below instead of an unhandled rejection
+    toggleSynergy.mutate({ id, active: !current })
   }
 
   if (loading) {
@@ -45,11 +45,11 @@ export default function SynergyBrain() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lumina-text font-bold text-xl">Cross-Job Synergy Brain</h1>
-          <p className="text-lumina-dim text-sm">Synergy detection - auto-kill - risk radar</p>
+          <p className="text-lumina-dim text-sm">Synergy links and job scores as stored in Supabase — no automatic analysis runs here</p>
         </div>
         <div className="card flex items-center gap-3">
           <div>
-            <div className="stat-label">Monthly Synergy Value</div>
+            <div className="stat-label">Synergy Value (your estimates, active links)</div>
             <div className="stat-value text-lumina-pulse text-xl">${totalSynergyValue.toLocaleString()}</div>
           </div>
         </div>
@@ -62,6 +62,11 @@ export default function SynergyBrain() {
             <GitBranch size={14} />
             Synergy Links ({synergies.length})
           </div>
+          {toggleSynergy.isError && (
+            <div className="text-xs text-lumina-danger mb-2">
+              Could not update link: {toggleSynergy.error instanceof Error ? toggleSynergy.error.message : 'error'}
+            </div>
+          )}
           {synergies.length === 0 ? (
             <div className="text-lumina-dim text-sm py-6 text-center">
               No synergy links yet. Add rows to <code className="font-mono text-lumina-pulse">synergy_links</code>.
@@ -109,14 +114,14 @@ export default function SynergyBrain() {
 
         {/* Risk radar — from live job risk scores */}
         <div className="card-glow">
-          <div className="section-header">AI Risk Radar (Live)</div>
+          <div className="section-header">Job Scores (synergy radar, risk bars)</div>
           {radarData.length > 0 ? (
             <div className="h-56">
               <ResponsiveContainer width="100%" height="100%">
                 <RadarChart data={radarData}>
                   <PolarGrid stroke="#1e2640" />
                   <PolarAngleAxis dataKey="subject" tick={{ fill: '#8892a4', fontSize: 11 }} />
-                  <Radar name="Synergy" dataKey="value" stroke="#00f5d4" fill="#00f5d4" fillOpacity={0.15} strokeWidth={2} />
+                  <Radar name="Synergy score" dataKey="value" stroke="#00f5d4" fill="#00f5d4" fillOpacity={0.15} strokeWidth={2} />
                   <Tooltip
                     contentStyle={{ background: '#141927', border: '1px solid #1e2640', borderRadius: 8, fontSize: 11 }}
                   />
@@ -177,7 +182,7 @@ export default function SynergyBrain() {
                     onClick={() => {
                       const toast = document.createElement('div')
                       toast.className = 'fixed bottom-4 right-4 bg-lumina-danger/20 border border-lumina-danger/50 rounded-lg px-4 py-3 text-lumina-danger text-sm flex items-center gap-2 animate-pulse-slow z-50'
-                      toast.innerHTML = `<div class="text-xs"><div class="font-semibold">Kill & Redirect</div><div>${rec.jobName} → ${rec.redirectTo}</div></div>`
+                      toast.textContent = `Kill & Redirect: ${rec.jobName} → ${rec.redirectTo} (not wired up — nothing was changed)`
                       document.body.appendChild(toast)
                       setTimeout(() => toast.remove(), 4000)
                     }}
@@ -195,39 +200,27 @@ export default function SynergyBrain() {
         </div>
       )}
 
-      {/* AI-discovered opportunities */}
+      {/* Job pairs by stored synergy score. This used to be labelled "AI-discovered", invent a
+          $/month value (score × 15) and offer an "Activate" button that only showed a toast. */}
       <div className="card-glow">
-        <div className="section-header">AI-Discovered Synergy Opportunities</div>
+        <div className="section-header">Job Pairs by Synergy Score</div>
+        <p className="text-xs text-lumina-muted mb-2">
+          Neighbouring jobs ranked by their stored synergy scores. Not an AI analysis and no dollar value is implied.
+          To track a real link, add a row to <code className="font-mono text-lumina-pulse">synergy_links</code>.
+        </p>
         <div className="space-y-2">
           {jobs.slice(0, 3).flatMap((jobA, i) => {
             const jobB = jobs[i + 1]
             if (!jobB) return []
-            const value = Math.round((jobA.synergyScore + jobB.synergyScore) * 15)
-            const conf  = Math.round((jobA.synergyScore + jobB.synergyScore) / 2)
+            const avg = Math.round((jobA.synergyScore + jobB.synergyScore) / 2)
             return [(
-              <div key={`${jobA.id}-${jobB.id}`} className="p-3 bg-lumina-bg/60 rounded-lg hover:bg-lumina-bg transition-colors">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-semibold text-lumina-text">{jobA.name.split(' ')[0]}</span>
+              <div key={`${jobA.id}-${jobB.id}`} className="p-3 bg-lumina-bg/60 rounded-lg">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-lumina-text">{jobA.name}</span>
                   <TrendingUp size={11} className="text-lumina-pulse" />
-                  <span className="text-xs font-semibold text-lumina-text">{jobB.name.split(' ')[0]}</span>
-                  <span className="badge-pulse badge ml-auto">synergy</span>
-                  <span className="text-lumina-success font-mono text-xs">+${value.toLocaleString()}/mo</span>
-                  <button
-                    className="text-xs bg-lumina-pulse/20 text-lumina-pulse px-2 py-0.5 rounded-full hover:bg-lumina-pulse/30 transition-colors"
-                    onClick={() => {
-                      const toast = document.createElement('div')
-                      toast.className = 'fixed bottom-4 right-4 bg-lumina-pulse/20 border border-lumina-pulse/50 rounded-lg px-4 py-3 text-lumina-pulse text-sm flex items-center gap-2 animate-pulse-slow z-50'
-                      toast.innerHTML = `<div class="text-xs"><div class="font-semibold">Synergy Activated</div><div>${jobA.name} × ${jobB.name}</div></div>`
-                      document.body.appendChild(toast)
-                      setTimeout(() => toast.remove(), 4000)
-                    }}
-                  >
-                    Activate
-                  </button>
+                  <span className="text-xs font-semibold text-lumina-text">{jobB.name}</span>
+                  <span className="text-xs text-lumina-dim ml-auto">avg synergy score {avg}</span>
                 </div>
-                <p className="text-xs text-lumina-dim">
-                  Synergy score: <span className="text-lumina-text">{conf}% confidence</span>
-                </p>
               </div>
             )]
           })}

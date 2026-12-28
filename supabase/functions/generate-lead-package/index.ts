@@ -1,10 +1,11 @@
 /**
  * generate-lead-package — Lumina Ops Hub Edge Function
  *
- * Creates a real Stripe invoice + payment link, generates a proposal HTML,
- * and saves document URLs back to the leads table.
+ * Generates a proposal + contract HTML and saves document URLs back to the leads table.
+ * When STRIPE_SECRET_KEY is set it ALSO creates a real Stripe invoice and has Stripe email it
+ * to the lead — but only if the request confirms the exact recipient email and amount.
  *
- * POST body: { leadId: string }
+ * POST body: { leadId: string, confirmSend: true, confirmEmail: string, confirmAmountCents: number }
  *
  * Returns: { proposalUrl, contractUrl, invoiceUrl, invoiceId, paymentLink }
  */
@@ -55,7 +56,12 @@ Deno.serve(async (req) => {
     }
 
     // ── Parse body ────────────────────────────────────────────────────────────
-    const { leadId } = await req.json() as { leadId: string }
+    const { leadId, confirmSend, confirmEmail, confirmAmountCents } = await req.json() as {
+      leadId: string
+      confirmSend?: boolean
+      confirmEmail?: string
+      confirmAmountCents?: number
+    }
     if (!leadId) {
       return new Response(JSON.stringify({ error: 'leadId is required' }), {
         status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -74,6 +80,28 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: 'Lead not found' }), {
         status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
+    }
+
+    // ── Confirmation gate for the real Stripe invoice ─────────────────────────
+    const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+    const stripeReady = !!stripeKey && !stripeKey.includes('sk_live_...') && !stripeKey.includes('your_')
+    const amountCents = Math.round(Number(lead.estimated_value) * 100)
+    if (stripeReady) {
+      const confirmed =
+        confirmSend === true &&
+        typeof confirmEmail === 'string' &&
+        confirmEmail.trim().toLowerCase() === String(lead.email).trim().toLowerCase() &&
+        Number(confirmAmountCents) === amountCents
+      if (!confirmed) {
+        return new Response(JSON.stringify({
+          error: 'Confirmation required: the request must confirm the recipient email and amount before a Stripe invoice is sent',
+        }), { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+      if (!Number.isFinite(amountCents) || amountCents <= 0) {
+        return new Response(JSON.stringify({ error: 'Lead has no positive estimated value to invoice' }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        })
+      }
     }
 
     // ── Generate Proposal HTML ────────────────────────────────────────────────
@@ -96,13 +124,12 @@ Deno.serve(async (req) => {
       proposalUrl = publicUrl
     }
 
-    // ── Create Stripe Invoice (if key is configured) ──────────────────────────
-    const stripeKey = Deno.env.get('STRIPE_SECRET_KEY')
+    // ── Create Stripe Invoice (if key is configured; confirmation checked above) ─
     let invoiceUrl    = null
     let paymentLink   = null
     let stripeInvoiceId = null
 
-    if (stripeKey && !stripeKey.includes('sk_live_...') && !stripeKey.includes('your_')) {
+    if (stripeReady && stripeKey) {
       const stripe = new Stripe(stripeKey, { apiVersion: '2024-12-18.acacia' })
 
       // 1. Find or create a Stripe customer for this lead
@@ -134,7 +161,7 @@ Deno.serve(async (req) => {
       await stripe.invoiceItems.create({
         customer:   customerId,
         invoice:    invoice.id,
-        amount:     Math.round(lead.estimated_value * 100), // cents
+        amount:     amountCents, // cents
         currency:   'usd',
         description: `AI Strategy & Implementation Package — ${lead.company ?? lead.name}`,
       })
@@ -150,8 +177,8 @@ Deno.serve(async (req) => {
       stripeInvoiceId = finalInvoice.id
 
     } else {
-      // No Stripe key — generate a placeholder invoice link
-      invoiceUrl = proposalUrl  // point to the proposal as a fallback
+      // No Stripe key — no invoice. (invoice_url is left untouched; it must only ever hold a
+      // real Stripe-hosted invoice URL.)
       console.warn('[generate-lead-package] Stripe key not configured — skipping real invoice')
     }
 
@@ -190,7 +217,7 @@ Deno.serve(async (req) => {
         invoiceUrl,
         paymentLink,
         stripeInvoiceId,
-        message:      stripeKey && !stripeKey.includes('...')
+        message:      stripeInvoiceId
           ? `Invoice sent to ${lead.email} via Stripe`
           : `Proposal generated. Add STRIPE_SECRET_KEY to send real invoices.`,
       }),
@@ -206,6 +233,14 @@ Deno.serve(async (req) => {
   }
 })
 
+// ─── HTML escaping (lead fields are user-entered and the pages are served publicly) ─
+
+function esc(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;')
+}
+
 // ─── Proposal HTML template ───────────────────────────────────────────────────
 
 function generateProposalHtml(lead: Record<string, unknown>, user: Record<string, unknown>): string {
@@ -218,7 +253,7 @@ function generateProposalHtml(lead: Record<string, unknown>, user: Record<string
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Proposal — ${lead.name}</title>
+  <title>Proposal — ${esc(lead.name)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Helvetica Neue', Arial, sans-serif; color: #1a1a2e; background: #f8fafc; }
@@ -248,8 +283,8 @@ function generateProposalHtml(lead: Record<string, unknown>, user: Record<string
   <div class="content">
     <div class="section">
       <div class="meta-grid">
-        <div class="meta-item"><label>Prepared For</label><value>${lead.name}</value></div>
-        <div class="meta-item"><label>Company</label><value>${lead.company ?? lead.name}</value></div>
+        <div class="meta-item"><label>Prepared For</label><value>${esc(lead.name)}</value></div>
+        <div class="meta-item"><label>Company</label><value>${esc(lead.company ?? lead.name)}</value></div>
         <div class="meta-item"><label>Date</label><value>${today}</value></div>
         <div class="meta-item"><label>Valid Until</label><value>${dueDate}</value></div>
       </div>
@@ -258,7 +293,7 @@ function generateProposalHtml(lead: Record<string, unknown>, user: Record<string
     <div class="section">
       <h2>Executive Summary</h2>
       <p style="line-height: 1.7; color: #334155;">
-        We've analyzed ${lead.company ?? 'your company'}'s operational landscape and identified high-impact AI automation opportunities.
+        We've analyzed ${esc(lead.company ?? 'your company')}'s operational landscape and identified high-impact AI automation opportunities.
         Our proposal outlines a comprehensive strategy to deploy AI-powered revenue streams, reduce operational costs,
         and create compounding growth through intelligent automation.
       </p>
@@ -312,7 +347,7 @@ function generateContractHtml(lead: Record<string, unknown>, _user: Record<strin
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Service Agreement — ${lead.name}</title>
+  <title>Service Agreement — ${esc(lead.name)}</title>
   <style>
     body { font-family: 'Times New Roman', serif; max-width: 700px; margin: 40px auto; padding: 40px; color: #1a1a1a; line-height: 1.8; }
     h1   { text-align: center; font-size: 1.4rem; margin-bottom: 8px; }
@@ -327,7 +362,7 @@ function generateContractHtml(lead: Record<string, unknown>, _user: Record<strin
 
   <h2>1. Parties</h2>
   <p>This Agreement is between <strong>Lumina AI Operations</strong> ("Service Provider") and
-  <strong>${lead.company ?? lead.name}</strong> ("Client").</p>
+  <strong>${esc(lead.company ?? lead.name)}</strong> ("Client").</p>
 
   <h2>2. Services</h2>
   <p>Service Provider agrees to deliver AI revenue automation, implementation, and strategy services
@@ -356,7 +391,7 @@ function generateContractHtml(lead: Record<string, unknown>, _user: Record<strin
     </div>
     <div>
       <div class="sig-line">Client Signature</div>
-      <p>${lead.name}</p>
+      <p>${esc(lead.name)}</p>
     </div>
   </div>
 </body>
