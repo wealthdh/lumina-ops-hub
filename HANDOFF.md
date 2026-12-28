@@ -1,3 +1,44 @@
+# HANDOFF: Ops Hub job list swap, X Income overlap removed (PR #4 update, Dec 28, 2026)
+
+Branch: `fix/full-audit` (draft PR #4). Status: **not merged, not deployed, database file not run.**
+Owner's ask: take the five ideas that overlap his separate X Income command center out of the
+Ops Hub, so the two command centers never mix. Layout and tab styling are unchanged.
+
+## What changed
+- **The 10 jobs** (`src/lib/agentBlueprint.ts`, `BLUEPRINT`):
+  - Cut: AI Client Acquisition Funnel (#1), SEO Content Swarm (#3), AI UGC Factory (#4),
+    Vibe-Code Agency (#5), AI Consulting (#7). The retired MT5 slot (#8) is reused.
+  - Kept: #2 Cross-Market Arb, #6 Polymarket scanner, #9 Voice Hotline, #10 Crypto Arb.
+  - Added: #1 Edge Report, #3 Copy-Trader Signals (paper only), #4 Synergy Brain (vault research),
+    #5 News-to-Odds Alerts, #7 Funding-Rate Monitor, #8 Market Data Feed. All "planned"; none runs.
+  - `CHAINS` and `SETUP_STEPS` updated to match (outreach domain, Pexels/YouTube/Apollo no longer needed).
+- **Tab workers** (`TAB_AGENTS`): Lead Agent, Client Agent, Video Agent and Growth Agent removed.
+  Market Scanner now feeds the Edge Report; Edge Analyst became Signals Analyst (copy-trader signals,
+  paper only); Store Agent sells the Edge Report; Synergy Agent reads the Obsidian vault (read only).
+  New planned workers: Feed Keeper, News Watcher, Funding Watcher (tabs marked "(new)", not built).
+- **Menu** (`src/components/Sidebar.tsx`): Lead-to-Cash Funnel, UGC Swarm, Growth Dashboard and
+  Client Acquisition removed. Their components and routes stay in the code, unreachable from the
+  menu, so Codex can decide whether to delete them.
+- **Job grid** (`src/components/OpsHub.tsx`): jobs with status `killed` are hidden from the grid
+  with an "N retired hidden" note. Money totals still include every job.
+- **Database (written, not run):** `supabase/migrations/20261228000100_ops_jobs_swap_x_income_overlap.sql`
+  marks the five overlapping jobs `killed` (keeps their income and tasks) and adds the six new jobs as
+  `pending` for each user. Rollback file alongside. The Ops Hub database is shared with the live
+  site, so running it changes the live job list too: it needs the owner's yes. Until it runs, the
+  preview's job grid still shows the old database rows; the Agents tab shows the new list.
+
+## Bugs, env vars, secrets
+- No new env vars. No secrets added. No spending, posting, betting or trading anywhere.
+- Copy-trader, news and funding jobs are alerts or paper trades only; any real bet or trade is the owner's.
+
+## Tests
+- `tsc --noEmit`: pass. `vite build`: pass. `npm run test:security`: 64 of 64 pass.
+- Dependencies were installed in the build sandbox with `npm ci --ignore-scripts` to run these checks.
+
+## Deploy status / blockers
+- Preview only (Vercel builds this branch). Production untouched.
+- Blocked on: owner's yes to run the database file; Codex review before merge.
+
 # HANDOFF: remove MT5 integration and stop paid Kling checks (PR #3)
 
 Branch: `chore/remove-mt5`, stacked on PR #2 (`fix/route-auth`), which is stacked on PR #1.

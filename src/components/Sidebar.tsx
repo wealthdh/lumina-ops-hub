@@ -1,8 +1,8 @@
 import {
-  LayoutDashboard, Users, Shield, GitBranch,
-  Video, TrendingUp, DollarSign, ChevronLeft, ChevronRight,
+  LayoutDashboard, Shield, GitBranch,
+  TrendingUp, DollarSign, ChevronLeft, ChevronRight,
   Activity, Cpu, History, Sun, Moon, Bell,
-  Megaphone, Bot, BrainCircuit, GraduationCap, Landmark, BarChart2, Settings as SettingsIcon,
+  Bot, BrainCircuit, GraduationCap, Landmark, Settings as SettingsIcon,
 } from 'lucide-react'
 import clsx from 'clsx'
 import { useNotificationPermission } from '../hooks/useNotifications'
@@ -45,19 +45,18 @@ function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
   )
 }
 
+// Dec 28, 2026: Lead-to-Cash Funnel, UGC Swarm, Growth Dashboard and Client
+// Acquisition left the menu with the five jobs that moved to the separate X Income
+// command center. Their components stay in the code, unused, for Codex review.
 const NAV_ITEMS = [
   { id: 'dashboard',      label: 'Ops Hub',            icon: LayoutDashboard },
   { id: 'agents',         label: 'Agents',              icon: Cpu },
   { id: 'twin-engine',    label: 'Polymarket Markets',  icon: Activity },
-  { id: 'funnel',         label: 'Lead-to-Cash Funnel', icon: Users },
   { id: 'digital-assets',  label: 'Digital Asset Store', icon: Shield },
   { id: 'synergy',        label: 'Synergy Brain',       icon: GitBranch },
-  { id: 'content',        label: 'UGC Swarm',           icon: Video },
-  { id: 'growth',         label: 'Growth Dashboard',    icon: BarChart2 },
   { id: 'montecarlo',     label: 'Scenario Runner',     icon: TrendingUp },
   { id: 'money-flow',     label: 'Money Flow',          icon: DollarSign },
   { id: 'transactions',   label: 'Cash Out History',    icon: History },
-  { id: 'customer-acquisition', label: 'Client Acquisition', icon: Megaphone },
   { id: 'poly-script',    label: 'Poly Script Trader',  icon: Bot },
   { id: 'agent-orchestrator', label: 'Agent Fleet',      icon: BrainCircuit },
   { id: 'education',      label: 'AI Education Hub',    icon: GraduationCap },

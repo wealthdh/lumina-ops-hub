@@ -97,7 +97,11 @@ function Dashboard() {
 
   // Guard against null/NaN numbers from the briefing row
   const pnlTotal = Number(briefing?.pnlSummary?.total ?? 0) || 0
-  const stats = useJobStats(jobs)
+  // Jobs marked killed (the five that moved to X Income, and retired MT5) stay in
+  // the database with their income history but are not shown on the job grid.
+  const shownJobs = jobs.filter((j) => j.status !== 'killed')
+  const hiddenCount = jobs.length - shownJobs.length
+  const stats = useJobStats(jobs) // money totals still include every job
 
   const [lastRefresh, setLastRefresh] = useState(new Date())
 
@@ -164,7 +168,7 @@ function Dashboard() {
             {`$${stats.totalDaily.toLocaleString()}`}
           </div>
           <div className="text-[10px] text-lumina-dim">
-            {`${stats.activeCount} of ${jobs.length} jobs marked active (label only)`}
+            {`${stats.activeCount} of ${shownJobs.length} jobs marked active (label only)`}
           </div>
           {totalAvailable > 0 && (
             <button
@@ -183,7 +187,10 @@ function Dashboard() {
         <div className="flex items-center justify-between mb-4">
           <div className="section-header mb-0">
             <Zap size={14} />
-            Jobs ({jobs.length})
+            Jobs ({shownJobs.length})
+            {hiddenCount > 0 && (
+              <span className="text-lumina-dim font-normal normal-case ml-2">· {hiddenCount} retired hidden</span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {jobs.length > 0 && totalAvailable > 0 && (
@@ -207,7 +214,7 @@ function Dashboard() {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {jobs.map((job, i) => (
+            {shownJobs.map((job, i) => (
               <JobCard
                 key={job.id}
                 job={job}
