@@ -65,10 +65,12 @@ interface RunnerOptions {
 }
 
 // ─── Template Library ────────────────────────────────────────────────────────
+// The first sentence of each prompt also goes into the public caption (buildCaption), so prompts
+// must not state earnings or results.
 
 const CREATIVE_TEMPLATES: Template[] = [
   { id: 't1', title: 'AI Trading Bot Earnings', platform: 'Twitter/X',
-    prompt: 'AI trading bot dashboard showing real-time profit, $500+ daily earnings, multiple timeframe charts, green indicators, neon accents, cinematic lighting' },
+    prompt: 'AI trading bot dashboard with real-time multiple timeframe charts, green indicators, neon accents, cinematic lighting' },
   { id: 't2', title: 'Content Pipeline Automation', platform: 'TikTok',
     prompt: 'Animated workflow: idea → script → video → posting with AI at each step, hours to minutes, dynamic transitions, futuristic aesthetic' },
   { id: 't3', title: 'Marketing Team Replacement', platform: 'Instagram',
@@ -100,11 +102,11 @@ const CREATIVE_TEMPLATES: Template[] = [
   { id: 't16', title: 'Affiliate Marketing Scale', platform: 'TikTok',
     prompt: 'Promoting product through 10 angles simultaneously, each optimized by AI, commission notifications stacking up' },
   { id: 't17', title: 'Crypto Arbitrage Bot', platform: 'YouTube',
-    prompt: 'Trading bot detecting arbitrage opportunities across exchanges, executing in milliseconds, profit notifications, balance growing' },
+    prompt: 'Trading bot scanning prices across exchanges in milliseconds, clean data visualisation, futuristic aesthetic' },
   { id: 't18', title: 'AI UGC Factory Blueprint', platform: 'TikTok',
-    prompt: 'AI generating 10+ videos simultaneously, each optimized per platform, brands paying $500-$2k per video, revenue dashboard' },
+    prompt: 'AI generating 10+ videos simultaneously, each optimized per platform, sleek production dashboard' },
   { id: 't19', title: 'Polymarket Edge Scanner', platform: 'Twitter/X',
-    prompt: 'Prediction market dashboard highlighting pricing inefficiencies, edge opportunities highlighted in real-time, profitable trades executing' },
+    prompt: 'Prediction market dashboard highlighting pricing inefficiencies, edge opportunities highlighted in real-time' },
   { id: 't20', title: 'Kelly Calculator Pro', platform: 'LinkedIn',
     prompt: 'Kelly criterion calculator showing optimal position sizing, replacing guesswork with math, portfolio performance improving dramatically' },
 ]
