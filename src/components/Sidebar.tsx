@@ -19,28 +19,26 @@ interface SidebarProps {
 
 function LuminaAlphaPanel({ collapsed }: { collapsed: boolean }) {
   const { data: jobs = [] } = useJobs()
-  const activeJobs = jobs.filter(j => j.status === 'active' || j.status === 'scaling').length
-  const isActive = activeJobs > 0
+  // "active"/"scaling" is only a label stored in ops_jobs — it does not start
+  // or run anything, so this panel reports the label and nothing more.
+  const markedActive = jobs.filter(j => j.status === 'active' || j.status === 'scaling').length
 
   return (
     <div className="border-t border-lumina-border px-2 py-3">
       {collapsed ? (
-        <div className="flex justify-center">
-          <div className={clsx(
-            'w-2.5 h-2.5 rounded-full',
-            isActive ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
-          )} />
+        <div className="flex justify-center" title={`${markedActive} of ${jobs.length} jobs marked active (label only)`}>
+          <div className="w-2.5 h-2.5 rounded-full bg-lumina-dim" />
         </div>
       ) : (
-        <div className="space-y-2 text-xs">
+        <div className="space-y-1 text-xs">
           <div className="flex items-center gap-2">
-            <div className={clsx(
-              'w-2 h-2 rounded-full flex-shrink-0',
-              isActive ? 'bg-lumina-success animate-pulse' : 'bg-lumina-dim'
-            )} />
-            <span className="text-lumina-text font-semibold">Lumina Alpha</span>
+            <div className="w-2 h-2 rounded-full flex-shrink-0 bg-lumina-dim" />
+            <span className="text-lumina-text font-semibold">Jobs</span>
           </div>
-          <div className="text-lumina-dim">{activeJobs} jobs active</div>
+          <div className="text-lumina-dim">{markedActive} of {jobs.length} marked active</div>
+          <div className="text-[10px] text-lumina-muted leading-snug">
+            Status is a label only. Nothing runs automatically because of it.
+          </div>
         </div>
       )}
     </div>
@@ -139,7 +137,7 @@ export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, i
         {/* Theme toggle */}
         <button
           onClick={onThemeToggle}
-          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left text-lumina-dim hover:text-lumina-text hover:bw-lumina-card"
+          className="w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-all text-left text-lumina-dim hover:text-lumina-text hover:bg-lumina-card"
           title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
         >
           {isDark
@@ -154,10 +152,6 @@ export default function Sidebar({ activeTab, onTabChange, collapsed, onToggle, i
       {!collapsed && (
         <div className="px-4 py-3 border-t border-lumina-border">
           <div className="text-lumina-dim text-xs font-mono">v2.1</div>
-          <div className="flex items-center gap-1.5 mt-1">
-            <div className="w-1.5 h-1.5 rounded-full bg-lumina-pulse animate-pulse" />
-            <span className="text-lumina-pulse text-[10px] font-semibold">24/7 AUTO - ALL JOBS LIVE</span>
-          </div>
         </div>
       )}
 
