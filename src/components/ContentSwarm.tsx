@@ -1,5 +1,5 @@
 /**
- * AI UGC + Content Swarm â EXECUTION MODE
+ * AI UGC + Content Swarm — EXECUTION MODE
  *
  * AUTONOMOUS REVENUE ENGINE:
  * - Auto-runs pipeline every 3 min (3 creatives per cycle)
@@ -66,7 +66,7 @@ import {
 } from '../lib/autoRunner'
 import clsx from 'clsx'
 
-// âââ Types âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Types ───────────────────────────────────────────────────────────────────
 interface UgcCreative {
   id: string
   title: string
@@ -107,19 +107,19 @@ interface SeoKeyword {
   updated_at: string
 }
 
-// âââ Logger âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Logger ─────────────────────────────────────────────────────────────────
 function ugcLog(msg: string, data?: Record<string, unknown>) {
   const ts = new Date().toISOString().slice(11, 19)
   console.log(`[UGC][${ts}] ${msg}`, data ? JSON.stringify(data) : '')
 }
 
-// âââ Update creative status helper ââââââââââââââââââââââââââââââââââââââââââ
+// ─── Update creative status helper ──────────────────────────────────────────
 async function updateCreativeStatus(
   id: string,
   status: string,
   extra?: Record<string, unknown>
 ) {
-  ugcLog(`status â ${status}`, { id: id.slice(0, 8), ...extra })
+  ugcLog(`status → ${status}`, { id: id.slice(0, 8), ...extra })
   const { error } = await supabase
     .from('ugc_creatives')
     .update({ status, ...extra })
@@ -127,7 +127,7 @@ async function updateCreativeStatus(
   if (error) throw error
 }
 
-// âââ Supabase hooks with realtime ââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Supabase hooks with realtime ────────────────────────────────────────────
 function useUgcCreatives() {
   const qc = useQueryClient()
 
@@ -182,7 +182,7 @@ function useSeoKeywords() {
   })
 }
 
-// âââ Run Full Pipeline (ONE CLICK) ââââââââââââââââââââââââââââââââââââââââââ
+// ─── Run Full Pipeline (ONE CLICK) ──────────────────────────────────────────
 function useRunPipeline() {
   const qc = useQueryClient()
   return useMutation({
@@ -196,7 +196,7 @@ function useRunPipeline() {
     }) => {
       const { creativeId, prompt, onStep } = opts
 
-      // STEP 1: draft â testing
+      // STEP 1: draft → testing
       onStep?.('testing', 'Sending to video generation...')
       await updateCreativeStatus(creativeId, 'testing')
       qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
@@ -234,7 +234,7 @@ function useRunPipeline() {
         }
       }
 
-      // STEP 3: Try Twitter/X â NEVER throw, never block pipeline
+      // STEP 3: Try Twitter/X — NEVER throw, never block pipeline
       onStep?.('posting', 'Attempting Twitter/X post...')
       try {
         const tweetResult = await postToTwitter(creativeId)
@@ -245,14 +245,14 @@ function useRunPipeline() {
           })
           onStep?.('posted', `Tweet posted: ${tweetResult.post_url || 'success'}`)
         } else {
-          // Twitter failed but pipeline is complete â mark ready_to_post for manual queue
+          // Twitter failed but pipeline is complete — mark ready_to_post for manual queue
           await updateCreativeStatus(creativeId, 'ready_to_post')
-          onStep?.('ready_to_post', `Twitter unavailable: ${tweetResult.error?.slice(0, 60)} â added to manual queue`)
+          onStep?.('ready_to_post', `Twitter unavailable: ${tweetResult.error?.slice(0, 60)} — added to manual queue`)
         }
       } catch {
-        // Twitter completely unavailable â mark ready_to_post, DON'T crash
-        await updateCreativeStatus(creativeId, 'ready_to_post').catch((e) => console.error('[ContentSwarm] Failed to persist ready_to_post â Supabase may be down:', e))
-        onStep?.('ready_to_post', 'Twitter offline â creative ready in manual post queue')
+        // Twitter completely unavailable — mark ready_to_post, DON'T crash
+        await updateCreativeStatus(creativeId, 'ready_to_post').catch((e) => console.error('[ContentSwarm] Failed to persist ready_to_post — Supabase may be down:', e))
+        onStep?.('ready_to_post', 'Twitter offline — creative ready in manual post queue')
       }
 
       qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
@@ -266,7 +266,7 @@ function useRunPipeline() {
   })
 }
 
-// âââ Generate + Run Pipeline âââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Generate + Run Pipeline ─────────────────────────────────────────────────
 function useGenerateAndRun() {
   const qc = useQueryClient()
   const runPipeline = useRunPipeline()
@@ -436,7 +436,7 @@ function openManualPostFallback(caption: string, errorReason?: string): Distribu
   }
 }
 
-// âââ Badges ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Badges ──────────────────────────────────────────────────────────────────
 function DevModeBadge() {
   return (
     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 text-[10px] font-bold uppercase tracking-wider animate-pulse">
@@ -488,14 +488,14 @@ function StatusBadge({ status }: { status: string }) {
   return <span className={clsx('px-2 py-0.5 rounded-full text-[10px] font-bold', map[status] ?? 'bg-zinc-700/40 text-zinc-400')}>{status}</span>
 }
 
-// âââ FRONTEND FAILSAFE: Override stuck status âââââââââââââââââââââââââââââââ
+// ─── FRONTEND FAILSAFE: Override stuck status ───────────────────────────────
 function getEffectiveStatus(creative: UgcCreative): string {
-  // If video_url exists but status is still testing â it's actually ready
+  // If video_url exists but status is still testing → it's actually ready
   if (creative.video_url && creative.status === 'testing') return 'ready'
   return creative.status
 }
 
-// âââ Pipeline Steps ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Pipeline Steps ──────────────────────────────────────────────────────────
 function CreativePipelineSteps({ creative }: { creative: UgcCreative }) {
   const hasVideo = !!creative.video_url
   const effectiveStatus = getEffectiveStatus(creative)
@@ -522,7 +522,7 @@ function CreativePipelineSteps({ creative }: { creative: UgcCreative }) {
   )
 }
 
-// âââ Debug Panel âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Debug Panel ─────────────────────────────────────────────────────────────
 function DebugPanel({ creative }: { creative: UgcCreative }) {
   const [open, setOpen] = useState(false)
   return (
@@ -564,7 +564,7 @@ function DebugPanel({ creative }: { creative: UgcCreative }) {
   )
 }
 
-// âââ Run Pipeline Button (per-card) ââââââââââââââââââââââââââââââââââââââââââ
+// ─── Run Pipeline Button (per-card) ──────────────────────────────────────────
 function RunPipelineButton({ creative }: { creative: UgcCreative }) {
   const runPipeline = useRunPipeline()
   const [currentStep, setCurrentStep] = useState<string | null>(null)
@@ -598,7 +598,7 @@ function RunPipelineButton({ creative }: { creative: UgcCreative }) {
   )
 }
 
-// âââ Manual Post Queue âââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Manual Post Queue ───────────────────────────────────────────────────────
 function ManualPostQueue({ creatives }: { creatives: UgcCreative[] }) {
   const readyCreatives = creatives.filter(c => {
     const eff = getEffectiveStatus(c)
@@ -638,7 +638,7 @@ function ManualPostQueue({ creatives }: { creatives: UgcCreative[] }) {
           <span className="text-sm font-bold text-lumina-text">Manual Post Queue</span>
           <span className="text-[10px] text-amber-400 font-mono">{readyCreatives.length} ready to post</span>
         </div>
-        <span className="text-[10px] text-lumina-dim">Copy caption â Post to X â Confirm posted</span>
+        <span className="text-[10px] text-lumina-dim">Copy caption → Post to X → Confirm posted</span>
       </div>
       <div className="p-4 space-y-3">
         {readyCreatives.slice(0, 10).map(c => (
@@ -715,7 +715,7 @@ function ManualPostQueue({ creatives }: { creatives: UgcCreative[] }) {
   )
 }
 
-// âââ Auto-Runner Control Panel âââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Auto-Runner Control Panel ───────────────────────────────────────────────
 function AutoRunnerPanel() {
   const [state, setState] = useState<AutoRunnerState | null>(null)
   const [running, setRunning] = useState(false)
@@ -781,7 +781,7 @@ function AutoRunnerPanel() {
           )} />
           <span className="text-sm font-bold text-lumina-text">Autonomous Engine</span>
           <span className="text-[10px] font-mono text-lumina-dim">
-            {running ? 'RUNNING â queue mode, 1 job at a time' : 'STOPPED'}
+            {running ? 'RUNNING — queue mode, 1 job at a time' : 'STOPPED'}
           </span>
         </div>
         <button
@@ -905,7 +905,7 @@ function AutoRunnerPanel() {
   )
 }
 
-// âââ Test Pipeline Panel âââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Test Pipeline Panel ─────────────────────────────────────────────────────
 function TestPipelinePanel() {
   const generateAndRun = useGenerateAndRun()
   const [log, setLog] = useState<Array<{ step: string; status: 'ok' | 'fail' | 'running'; msg: string }>>([])
@@ -932,7 +932,7 @@ function TestPipelinePanel() {
         prompt: 'Test: A sleek trading dashboard with glowing cyan charts and dark background',
         onStep: (step, detail) => addLog(step, step === 'complete' ? 'ok' : 'running', detail || step),
       })
-      addLog('pipeline', 'ok', 'Full pipeline complete: draft â testing â ready â posted')
+      addLog('pipeline', 'ok', 'Full pipeline complete: draft → testing → ready → posted')
     } catch (err) {
       addLog('pipeline', 'fail', `Pipeline failed: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -944,7 +944,7 @@ function TestPipelinePanel() {
         <div className="flex items-center gap-2">
           <TestTube2 size={16} className="text-lumina-pulse" />
           <span className="text-sm font-bold text-lumina-text">One-Click Pipeline Test</span>
-          <span className="text-[10px] text-lumina-dim font-mono">Create â Generate â Ready â Post</span>
+          <span className="text-[10px] text-lumina-dim font-mono">Create → Generate → Ready → Post</span>
         </div>
         <button
           onClick={runTest}
@@ -974,7 +974,7 @@ function TestPipelinePanel() {
               log.every(l => l.status === 'ok') && 'bg-lumina-success/10 text-lumina-success border border-lumina-success/30',
               log.some(l => l.status === 'fail') && 'bg-red-500/10 text-red-400 border border-red-500/30',
             )}>
-              {log.every(l => l.status === 'ok') ? 'PIPELINE COMPLETE' : 'PIPELINE INCOMPLETE â check logs'}
+              {log.every(l => l.status === 'ok') ? 'PIPELINE COMPLETE' : 'PIPELINE INCOMPLETE — check logs'}
             </div>
           )}
         </div>
@@ -983,16 +983,16 @@ function TestPipelinePanel() {
   )
 }
 
-// âââ Generate Modal ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Generate Modal ──────────────────────────────────────────────────────────
 const CREATIVE_TEMPLATES = [
-  { title: 'Product Testimonial â AI Voice Clone', platform: 'TikTok', tool: 'Arcads' },
-  { title: 'Problem/Solution Hook â Stock Footage', platform: 'Instagram', tool: 'Kling' },
-  { title: 'Before/After Transformation â UGC Style', platform: 'YouTube', tool: 'Arcads' },
-  { title: 'FAQ Explainer â AI Avatar', platform: 'LinkedIn', tool: 'Kling' },
-  { title: 'Trending Sound Remix â Split Screen', platform: 'TikTok', tool: 'Arcads' },
-  { title: 'Customer Story â Cinematic B-Roll', platform: 'Instagram', tool: 'Kling' },
-  { title: 'Pain Point Callout â Text Overlay', platform: 'Twitter/X', tool: 'Arcads' },
-  { title: 'How-To Tutorial â Screen Recording + VO', platform: 'YouTube', tool: 'Kling' },
+  { title: 'Product Testimonial — AI Voice Clone', platform: 'TikTok', tool: 'Arcads' },
+  { title: 'Problem/Solution Hook — Stock Footage', platform: 'Instagram', tool: 'Kling' },
+  { title: 'Before/After Transformation — UGC Style', platform: 'YouTube', tool: 'Arcads' },
+  { title: 'FAQ Explainer — AI Avatar', platform: 'LinkedIn', tool: 'Kling' },
+  { title: 'Trending Sound Remix — Split Screen', platform: 'TikTok', tool: 'Arcads' },
+  { title: 'Customer Story — Cinematic B-Roll', platform: 'Instagram', tool: 'Kling' },
+  { title: 'Pain Point Callout — Text Overlay', platform: 'Twitter/X', tool: 'Arcads' },
+  { title: 'How-To Tutorial — Screen Recording + VO', platform: 'YouTube', tool: 'Kling' },
 ]
 
 function GenerateModal({ onClose, onGenerate, isPending }: {
@@ -1022,7 +1022,7 @@ function GenerateModal({ onClose, onGenerate, isPending }: {
         <div className="flex items-center justify-between p-5 border-b border-lumina-border">
           <div>
             <div className="text-lumina-text font-semibold text-sm">Generate + Run Pipeline</div>
-            <div className="text-lumina-dim text-xs">One click: Create â Viral Caption â Generate â Post</div>
+            <div className="text-lumina-dim text-xs">One click: Create → Viral Caption → Generate → Post</div>
           </div>
           <button onClick={onClose} className="text-lumina-muted hover:text-lumina-text p-1"><XCircle size={16} /></button>
         </div>
@@ -1047,7 +1047,7 @@ function GenerateModal({ onClose, onGenerate, isPending }: {
           </div>
           <div>
             <label className="text-xs text-lumina-dim font-medium block mb-1.5">Custom Title <span className="text-lumina-muted">(optional)</span></label>
-            <input type="text" value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="e.g. 'Black Friday Sale â UGC'" className="w-full bg-lumina-bg border border-lumina-border rounded-xl px-3 py-2.5 text-xs text-lumina-text placeholder-lumina-muted focus:outline-none focus:border-lumina-pulse transition-colors" />
+            <input type="text" value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="e.g. 'Black Friday Sale — UGC'" className="w-full bg-lumina-bg border border-lumina-border rounded-xl px-3 py-2.5 text-xs text-lumina-text placeholder-lumina-muted focus:outline-none focus:border-lumina-pulse transition-colors" />
           </div>
           {isKling && (
             <>
@@ -1081,7 +1081,7 @@ function GenerateModal({ onClose, onGenerate, isPending }: {
   )
 }
 
-// âââ Creative Card âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Creative Card ───────────────────────────────────────────────────────────
 function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete: (id: string) => void }) {
   const postToX = usePostToX()
   const markPosted = useMarkPosted()
@@ -1195,7 +1195,7 @@ function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete:
             : ('manualFallback' in postResult && postResult.manualFallback)
               ? <>
                   <ExternalLink size={12} />
-                  <span>Caption copied + X compose opened â paste and post!</span>
+                  <span>Caption copied + X compose opened — paste and post!</span>
                   <button
                     onClick={() => markPosted.mutate(creative.id, { onSuccess: () => setPostResult(null) })}
                     disabled={markPosted.isPending}
@@ -1208,7 +1208,7 @@ function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete:
         </div>
       )}
 
-      {/* Engagement Metrics â for posted creatives, enter real numbers from X/Twitter analytics */}
+      {/* Engagement Metrics — for posted creatives, enter real numbers from X/Twitter analytics */}
       {isPosted && (
         <div className="mt-2">
           {!showMetrics ? (
@@ -1263,16 +1263,16 @@ function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete:
   )
 }
 
-// âââ Distribution Channels ââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Distribution Channels ──────────────────────────────────────────────────
 const DISTRIBUTION_PLATFORMS = [
-  { name: 'TikTok', icon: 'ðµ', color: 'border-pink-500/30' },
-  { name: 'Instagram', icon: 'ð·', color: 'border-purple-500/30' },
-  { name: 'YouTube', icon: 'â¶ï¸', color: 'border-red-500/30' },
-  { name: 'LinkedIn', icon: 'ð¼', color: 'border-blue-500/30' },
-  { name: 'Twitter/X', icon: 'â', color: 'border-sky-500/30' },
-  { name: 'Facebook', icon: 'ð', color: 'border-blue-600/30' },
-  { name: 'Pinterest', icon: 'ð', color: 'border-red-400/30' },
-  { name: 'Threads', icon: 'ð§µ', color: 'border-gray-400/30' },
+  { name: 'TikTok', icon: '🎵', color: 'border-pink-500/30' },
+  { name: 'Instagram', icon: '📷', color: 'border-purple-500/30' },
+  { name: 'YouTube', icon: '▶️', color: 'border-red-500/30' },
+  { name: 'LinkedIn', icon: '💼', color: 'border-blue-500/30' },
+  { name: 'Twitter/X', icon: '✕', color: 'border-sky-500/30' },
+  { name: 'Facebook', icon: '📘', color: 'border-blue-600/30' },
+  { name: 'Pinterest', icon: '📌', color: 'border-red-400/30' },
+  { name: 'Threads', icon: '🧵', color: 'border-gray-400/30' },
 ]
 
 const TARGET_KEYWORDS = [
@@ -1280,7 +1280,7 @@ const TARGET_KEYWORDS = [
   'creator tools', 'AI content swarm', 'automated social media', 'AI marketing',
 ]
 
-// âââ Main component ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Main component ──────────────────────────────────────────────────────────
 export default function ContentSwarm() {
   const { data: creatives = [], isLoading } = useUgcCreatives()
   const { data: seoKeywords = [] } = useSeoKeywords()
@@ -1406,7 +1406,7 @@ export default function ContentSwarm() {
         )}
       </div>
 
-      {/* Distribution channels â shows real distribution data */}
+      {/* Distribution channels — shows real distribution data */}
       <div className="card-glow">
         <div className="section-header"><Globe size={14} /> Auto-Distribution Channels</div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
