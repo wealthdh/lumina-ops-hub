@@ -1,14 +1,16 @@
 /**
- * AI UGC + Content Swarm — EXECUTION MODE
+ * AI UGC + Content Swarm
  *
- * AUTONOMOUS REVENUE ENGINE:
- * - Auto-runs pipeline every 3 min (3 creatives per cycle)
+ * - Optional queue engine (off until you start it; every 15 min while this tab is open)
  * - Viral hooks + CTA rotation on every caption
  * - Daily goal tracking (50 generated, 30 ready/posted)
  * - Manual post queue for ready creatives
  * - Conversion tracking (views, clicks, conversions)
  * - Debug panel per creative
- * - Failsafe: retry + DEV MODE fallback
+ *
+ * SAFETY: every paid Kling generation and every public post asks first (window.confirm naming
+ * what it does and roughly what it costs). Generation never posts on its own; a creative
+ * without a real video (old DEV MODE placeholder rows) can never be posted.
  */
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query'
@@ -47,6 +49,8 @@ import {
   generateAndSaveCreative,
   isRateLimited,
   rateLimitRemainingMs,
+  isPlaceholderVideo,
+  KLING_COST_NOTE,
   type PipelineStatus,
 } from '../lib/ugcApi'
 import {
@@ -105,6 +109,21 @@ interface SeoKeyword {
   difficulty: number | null
   url: string | null
   updated_at: string
+}
+
+// ─── Confirmations for paid / public actions ────────────────────────────────
+function confirmPaidGeneration(what: string, count = 1): boolean {
+  return window.confirm(
+    `${what}\n\nThis asks Kling AI to generate ${count} video${count === 1 ? '' : 's'}. ${KLING_COST_NOTE}\n\n` +
+    'Nothing is posted until you press "Post to X" on a finished video.\n\nContinue?'
+  )
+}
+
+function confirmPublicPost(title: string): boolean {
+  return window.confirm(
+    `Post "${title}" publicly to your X (Twitter) account now?\n\n` +
+    'The tweet includes the caption and a buy link. Posting is free, but it is public and cannot be undone from here.'
+  )
 }
 
 // ─── Logger ─────────────────────────────────────────────────────────────────
@@ -201,8 +220,8 @@ function useRunPipeline() {
       await updateCreativeStatus(creativeId, 'testing')
       qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
 
-      // STEP 2: Generate video
-      onStep?.('generating', 'Generating video (Kling AI or DEV MODE)...')
+      // STEP 2: Generate video (one paid attempt; no automatic retry, no placeholder)
+      onStep?.('generating', 'Generating video with Kling AI...')
       let result
       try {
         result = await generateAndSaveCreative({
@@ -212,56 +231,30 @@ function useRunPipeline() {
           mode: opts.mode || 'std',
           aspect_ratio: opts.aspect_ratio || '16:9',
         })
-        qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
-        onStep?.('ready', `Video ready (${result.devMode ? 'DEV MODE' : 'Kling AI'})`)
       } catch (err) {
-        // FAILSAFE: retry once
-        onStep?.('retrying', 'First attempt failed, retrying...')
-        try {
-          result = await generateAndSaveCreative({
-            creativeId,
-            prompt,
-            duration: opts.duration || '5',
-            mode: opts.mode || 'std',
-            aspect_ratio: opts.aspect_ratio || '16:9',
-          })
-          qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
-          onStep?.('ready', `Video ready on retry (${result.devMode ? 'DEV MODE' : 'Kling AI'})`)
-        } catch (retryErr) {
-          await updateCreativeStatus(creativeId, 'error')
-          qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
-          throw retryErr
+        // generateAndSaveCreative already marked the row 'failed'. On a rate limit it re-queues
+        // the row, which would let the background job generate (and maybe post) it without
+        // asking again, so a manual run parks it as 'failed' for a manual retry instead.
+        if ((err as { isRateLimit?: boolean }).isRateLimit) {
+          await updateCreativeStatus(creativeId, 'failed', {
+            error_reason: 'Kling rate limit — press Retry later',
+          }).catch(() => {})
         }
+        qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
+        throw err
       }
 
-      // STEP 3: Try Twitter/X — NEVER throw, never block pipeline
-      onStep?.('posting', 'Attempting Twitter/X post...')
-      try {
-        const tweetResult = await postToTwitter(creativeId)
-        if (tweetResult.success) {
-          await updateCreativeStatus(creativeId, 'posted', {
-            distributed_to: ['Twitter/X'],
-            posted_at: new Date().toISOString(),
-          })
-          onStep?.('posted', `Tweet posted: ${tweetResult.post_url || 'success'}`)
-        } else {
-          // Twitter failed but pipeline is complete — mark ready_to_post for manual queue
-          await updateCreativeStatus(creativeId, 'ready_to_post')
-          onStep?.('ready_to_post', `Twitter unavailable: ${tweetResult.error?.slice(0, 60)} — added to manual queue`)
-        }
-      } catch {
-        // Twitter completely unavailable — mark ready_to_post, DON'T crash
-        await updateCreativeStatus(creativeId, 'ready_to_post').catch((e) => console.error('[ContentSwarm] Failed to persist ready_to_post — Supabase may be down:', e))
-        onStep?.('ready_to_post', 'Twitter offline — creative ready in manual post queue')
-      }
+      // STEP 3: Stop before posting. Posting is public, so it waits for "Post to X" (with confirm).
+      await updateCreativeStatus(creativeId, 'ready_to_post')
+      onStep?.('ready_to_post', 'Video ready — review it, then press "Post to X" to publish')
 
       qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
       onStep?.('complete', 'Pipeline complete')
       return result
     },
-    onError: (err, opts) => {
-      // Mark draft as error if pipeline throws
-      updateCreativeStatus(opts.creativeId, 'error').catch(() => {})
+    onError: () => {
+      // generateAndSaveCreative already wrote 'failed' with the reason (or 'queued' on a rate
+      // limit); overwriting it here would hide the reason. 'error' is also rejected by the DB.
     },
   })
 }
@@ -292,12 +285,15 @@ function useGenerateAndRun() {
       })
 
       onStep?.('inserting', 'Creating creative row with viral caption...')
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) throw new Error('Not signed in')
       const { data: creative, error } = await supabase
         .from('ugc_creatives')
         .insert({
+          user_id: user.id, // row-level security only accepts rows owned by the signed-in user
           title: opts.title,
           platform: opts.platform,
-          status: 'draft',
+          status: 'testing', // 'draft' is rejected by the database status check; generation starts now
           views: 0,
           ctr: 0,
           roas: 0,
@@ -328,8 +324,7 @@ function useGenerateAndRun() {
           onStep,
         })
       } catch (err) {
-        // Cleanup orphaned draft row — mark as error so it doesn't silently sit in 'draft' state
-        await updateCreativeStatus(creative.id, 'error').catch(() => {})
+        // The pipeline already marked the row 'failed' with the reason
         qc.invalidateQueries({ queryKey: ['ugc_creatives'] })
         throw err
       }
@@ -393,6 +388,15 @@ function usePostToX() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (opts: { creativeId: string; caption?: string }): Promise<DistributionResult & { manualFallback?: boolean }> => {
+      // Never post a placeholder video (re-read the row; the card may be stale)
+      const { data: row } = await supabase
+        .from('ugc_creatives')
+        .select('video_url, api_provider')
+        .eq('id', opts.creativeId)
+        .maybeSingle()
+      if (!row?.video_url || isPlaceholderVideo(row)) {
+        return { platform: 'Twitter/X', success: false, error: 'No real video — not posted' }
+      }
       try {
         const result = await postToTwitter(opts.creativeId)
         if (result.success) {
@@ -569,9 +573,10 @@ function RunPipelineButton({ creative }: { creative: UgcCreative }) {
   const runPipeline = useRunPipeline()
   const [currentStep, setCurrentStep] = useState<string | null>(null)
   const effectiveStatus = getEffectiveStatus(creative)
-  const canRun = ['draft'].includes(effectiveStatus) && !creative.video_url && !runPipeline.isPending
+  const canRun = ['draft', 'paused', 'failed'].includes(effectiveStatus) && !creative.video_url && !runPipeline.isPending
 
   const handleRun = useCallback(() => {
+    if (!confirmPaidGeneration(`Generate the video for "${creative.title}"?`)) return
     runPipeline.mutate({
       creativeId: creative.id,
       prompt: creative.generation_prompt || creative.title,
@@ -585,7 +590,7 @@ function RunPipelineButton({ creative }: { creative: UgcCreative }) {
     <div className="space-y-1">
       {canRun && (
         <button onClick={handleRun} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold bg-lumina-pulse/20 text-lumina-pulse hover:bg-lumina-pulse/30 border border-lumina-pulse/30 transition-all w-full justify-center">
-          <Rocket size={11} /> Run Pipeline
+          <Rocket size={11} /> {effectiveStatus === 'failed' ? 'Retry video (paid)' : 'Generate video (paid)'}
         </button>
       )}
       {runPipeline.isPending && (
@@ -602,7 +607,7 @@ function RunPipelineButton({ creative }: { creative: UgcCreative }) {
 function ManualPostQueue({ creatives }: { creatives: UgcCreative[] }) {
   const readyCreatives = creatives.filter(c => {
     const eff = getEffectiveStatus(c)
-    return ['ready', 'ready_to_post'].includes(eff) && c.video_url && !(c.distributed_to && c.distributed_to.length > 0)
+    return ['ready', 'ready_to_post'].includes(eff) && c.video_url && !isPlaceholderVideo(c) && !(c.distributed_to && c.distributed_to.length > 0)
   })
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [postedId, setPostedId] = useState<string | null>(null)
@@ -717,8 +722,10 @@ function ManualPostQueue({ creatives }: { creatives: UgcCreative[] }) {
 
 // ─── Auto-Runner Control Panel ───────────────────────────────────────────────
 function AutoRunnerPanel() {
-  const [state, setState] = useState<AutoRunnerState | null>(null)
-  const [running, setRunning] = useState(false)
+  // The runner lives in a module, so it keeps going when this tab is left; read its real state.
+  const [state, setState] = useState<AutoRunnerState | null>(() => (getAutoRunnerState().running ? getAutoRunnerState() : null))
+  const [running, setRunning] = useState(() => getAutoRunnerState().running)
+  const [autoPost, setAutoPost] = useState(false) // off by default: finished videos wait for "Post to X"
   const [runnerConfig, setRunnerConfig] = useState<{ kill_switch_active: boolean; daily_generation_goal: number } | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const controlRef = useRef<AutoRunnerController | null>(null)
@@ -752,15 +759,27 @@ function AutoRunnerPanel() {
 
   const handleStart = useCallback(() => {
     if (runnerConfig?.kill_switch_active) return // respect DB kill switch
+    const goal = runnerConfig?.daily_generation_goal ?? 50
+    const ok = confirmPaidGeneration(
+      'Start the engine? While this browser tab stays open it adds creatives to the queue and ' +
+      `generates one video every 15 minutes, up to ${goal} a day.` +
+      (autoPost
+        ? '\n\nAUTO-POST IS ON: every finished video is posted publicly to your X account without asking again.'
+        : '\n\nAuto-post is off: finished videos wait in the Manual Post Queue.') +
+      '\n\nNote: the server job (every 15 min) may also generate queued creatives.',
+      goal,
+    )
+    if (!ok) return
     const ctrl = startAutoRunner({
       intervalMs: 900_000, // 15 minutes (reduced from 3 min to respect Kling rate limits)
-      dailyGoal: runnerConfig?.daily_generation_goal ?? 50,
+      dailyGoal: goal,
+      autoPost,
       onUpdate: (newState) => setState(newState),
     })
     controlRef.current = ctrl
     setRunning(true)
     setState(ctrl.getState())
-  }, [runnerConfig])
+  }, [runnerConfig, autoPost])
 
   const handleStop = useCallback(() => {
     stopAutoRunner()
@@ -781,7 +800,7 @@ function AutoRunnerPanel() {
           )} />
           <span className="text-sm font-bold text-lumina-text">Autonomous Engine</span>
           <span className="text-[10px] font-mono text-lumina-dim">
-            {running ? 'RUNNING — queue mode, 1 job at a time' : 'STOPPED'}
+            {running ? `RUNNING (this tab only) — 1 job at a time, auto-post ${state?.autoPost ? 'ON' : 'off'}` : 'STOPPED — nothing runs until you press Start'}
           </span>
         </div>
         <button
@@ -799,9 +818,18 @@ function AutoRunnerPanel() {
         >
           {running ? <><StopCircle size={12} /> Stop Engine</> : <><Power size={12} /> Start Engine</>}
         </button>
+        {!running && (
+          <label className="flex items-center gap-1.5 text-[10px] text-lumina-dim cursor-pointer" title="Off by default. When on, the engine posts every finished video to X without asking.">
+            <input type="checkbox" checked={autoPost} onChange={e => setAutoPost(e.target.checked)} />
+            Auto-post to X
+          </label>
+        )}
         {running && (
           <button
-            onClick={() => controlRef.current?.enqueueNow?.()}
+            onClick={() => {
+              if (!confirmPaidGeneration('Add 3 creatives to the queue now? Queued creatives are generated by this engine or by the server job.', 3)) return
+              controlRef.current?.enqueueNow?.()
+            }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 border border-indigo-500/30 transition-all"
             title="Add 3 new creatives to queue immediately"
           >
@@ -888,7 +916,7 @@ function AutoRunnerPanel() {
               <div className="text-[10px] text-lumina-dim font-semibold mb-1">Activity Log</div>
               {state.log.slice(-8).reverse().map((l, i) => (
                 <div key={i} className="flex items-start gap-2 text-[10px] font-mono py-0.5">
-                  <span className="text-zinc-600 flex-shrink-0">{l.ts.slice(11, 19)}</span>
+                  <span className="text-zinc-600 flex-shrink-0">{l.ts}</span>
                   <span className={clsx(
                     l.level === 'success' && 'text-emerald-400',
                     l.level === 'error' && 'text-red-400',
@@ -922,17 +950,18 @@ function TestPipelinePanel() {
   }, [])
 
   const runTest = useCallback(async () => {
+    if (!confirmPaidGeneration('Run a test generation? This is a real, paid Kling request (it does not post anything).')) return
     setLog([])
     addLog('pipeline', 'running', 'Starting full pipeline test...')
     try {
       await generateAndRun.mutateAsync({
-        title: `[TEST] Pipeline ${new Date().toISOString().slice(11, 19)}`,
+        title: `[TEST] Pipeline ${new Date().toISOString().slice(11, 19)}`, // never posted automatically
         platform: 'Twitter/X',
         tool: 'Kling',
         prompt: 'Test: A sleek trading dashboard with glowing cyan charts and dark background',
         onStep: (step, detail) => addLog(step, step === 'complete' ? 'ok' : 'running', detail || step),
       })
-      addLog('pipeline', 'ok', 'Full pipeline complete: draft → testing → ready → posted')
+      addLog('pipeline', 'ok', 'Test complete: created → generated → ready to post (nothing was posted)')
     } catch (err) {
       addLog('pipeline', 'fail', `Pipeline failed: ${err instanceof Error ? err.message : String(err)}`)
     }
@@ -944,7 +973,7 @@ function TestPipelinePanel() {
         <div className="flex items-center gap-2">
           <TestTube2 size={16} className="text-lumina-pulse" />
           <span className="text-sm font-bold text-lumina-text">One-Click Pipeline Test</span>
-          <span className="text-[10px] text-lumina-dim font-mono">Create → Generate → Ready → Post</span>
+          <span className="text-[10px] text-lumina-dim font-mono">Create → Generate (paid) → Ready · does not post</span>
         </div>
         <button
           onClick={runTest}
@@ -952,7 +981,7 @@ function TestPipelinePanel() {
           className={clsx('btn-pulse text-xs px-4 py-1.5 flex items-center gap-1.5', generateAndRun.isPending && 'opacity-50 cursor-not-allowed')}
         >
           {generateAndRun.isPending ? <Loader2 size={12} className="animate-spin" /> : <Rocket size={12} />}
-          {generateAndRun.isPending ? 'Running...' : 'Test Pipeline'}
+          {generateAndRun.isPending ? 'Running...' : 'Test Pipeline (paid)'}
         </button>
       </div>
       {log.length > 0 && (
@@ -1021,8 +1050,8 @@ function GenerateModal({ onClose, onGenerate, isPending }: {
       <div className="relative w-full max-w-lg bg-lumina-card border border-lumina-border rounded-2xl shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between p-5 border-b border-lumina-border">
           <div>
-            <div className="text-lumina-text font-semibold text-sm">Generate + Run Pipeline</div>
-            <div className="text-lumina-dim text-xs">One click: Create → Viral Caption → Generate → Post</div>
+            <div className="text-lumina-text font-semibold text-sm">Generate Video</div>
+            <div className="text-lumina-dim text-xs">Create → Viral Caption → Generate (paid) → review → Post to X yourself</div>
           </div>
           <button onClick={onClose} className="text-lumina-muted hover:text-lumina-text p-1"><XCircle size={16} /></button>
         </div>
@@ -1063,17 +1092,20 @@ function GenerateModal({ onClose, onGenerate, isPending }: {
             </>
           )}
           <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-3 text-[10px] text-amber-400 font-semibold">
-            Viral caption with hook + CTA will be auto-generated. DEV MODE fallback if Kling unavailable.
+            Viral caption with hook + CTA will be auto-generated. {KLING_COST_NOTE} If Kling fails, the creative is marked failed — no placeholder video, nothing posted.
           </div>
         </div>
         <div className="p-5 border-t border-lumina-border">
           <button
-            onClick={() => onGenerate({ title, platform: template.platform, tool: template.tool, prompt: customPrompt.trim() || defaultPrompt, duration, mode, aspect_ratio: aspect })}
+            onClick={() => {
+              if (!confirmPaidGeneration(`Generate "${title}" (${duration}s, ${mode === 'pro' ? 'Pro' : 'Standard'}, ${aspect})?`)) return
+              onGenerate({ title, platform: template.platform, tool: template.tool, prompt: customPrompt.trim() || defaultPrompt, duration, mode, aspect_ratio: aspect })
+            }}
             disabled={isPending}
             className={clsx('btn-pulse w-full flex items-center justify-center gap-2 py-2.5', isPending && 'opacity-50 cursor-not-allowed')}
           >
             <Rocket size={13} className={isPending ? 'animate-spin' : ''} />
-            {isPending ? 'Running Pipeline...' : 'Generate + Run Pipeline'}
+            {isPending ? 'Generating...' : 'Generate Video (paid)'}
           </button>
         </div>
       </div>
@@ -1092,7 +1124,7 @@ function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete:
   const [metricViews, setMetricViews] = useState('')
   const [metricClicks, setMetricClicks] = useState('')
   const [metricConversions, setMetricConversions] = useState('')
-  const isDevMode = creative.api_provider === 'dev-mode' || creative.api_provider === 'fallback'
+  const isDevMode = isPlaceholderVideo(creative)
   const hasVideo = !!creative.video_url
   const effectiveStatus = getEffectiveStatus(creative)
   const isPosted = effectiveStatus === 'posted' || (creative.distributed_to?.length ?? 0) > 0
@@ -1159,9 +1191,9 @@ function CreativeCard({ creative, onDelete }: { creative: UgcCreative; onDelete:
         {/* Actions */}
         <div className="flex flex-col gap-1.5 flex-shrink-0 w-28">
           <RunPipelineButton creative={creative} />
-          {hasVideo && ['ready', 'ready_to_post'].includes(effectiveStatus) && !isPosted && (
+          {hasVideo && !isDevMode && ['ready', 'ready_to_post', 'failed_post'].includes(effectiveStatus) && !isPosted && (
             <button
-              onClick={() => postToX.mutate(
+              onClick={() => confirmPublicPost(creative.title) && postToX.mutate(
                 { creativeId: creative.id, caption: creative.caption || creative.title },
                 {
                   onSuccess: (res) => setPostResult(res),
@@ -1294,11 +1326,11 @@ export default function ContentSwarm() {
   const todayStr = new Date().toISOString().slice(0, 10)
   const todayCreatives = creatives.filter(c => c.created_at?.startsWith(todayStr))
   const todayGenerated = todayCreatives.length
-  const todayReady = todayCreatives.filter(c => ['ready', 'posted', 'live'].includes(c.status)).length
+  const todayReady = todayCreatives.filter(c => ['ready', 'ready_to_post', 'posted', 'live'].includes(c.status)).length
   const todayPosted = todayCreatives.filter(c => c.status === 'posted').length
   const totalReady = creatives.filter(c => c.video_url).length
   const totalPosted = creatives.filter(c => c.status === 'posted').length
-  const devModeCount = creatives.filter(c => c.api_provider === 'dev-mode' || c.api_provider === 'fallback').length
+  const devModeCount = creatives.filter(c => isPlaceholderVideo(c)).length
   const totalViews = creatives.reduce((s, c) => s + (c.views ?? 0), 0)
   const totalClicks = creatives.reduce((s, c) => s + (c.clicks ?? 0), 0)
   const totalConversions = creatives.reduce((s, c) => s + (c.conversions ?? 0), 0)
@@ -1314,11 +1346,11 @@ export default function ContentSwarm() {
         <div>
           <h1 className="text-lumina-text font-bold text-xl flex items-center gap-2">
             AI UGC + Content Swarm
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
-              EXECUTION MODE
+            <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-bold border border-amber-500/30">
+              ASKS BEFORE PAYING OR POSTING
             </span>
           </h1>
-          <p className="text-lumina-dim text-sm">Autonomous Revenue Engine | Viral Hooks | Auto-Post | Conversion Tracking</p>
+          <p className="text-lumina-dim text-sm">Kling video generation | Viral Hooks | Post to X on your confirm | Click &amp; sale tracking</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -1329,7 +1361,7 @@ export default function ContentSwarm() {
             <RefreshCw size={14} />
           </button>
           <button className="btn-pulse flex items-center gap-2" onClick={() => setShowGenerateModal(true)}>
-            <Rocket size={14} /> Generate + Run
+            <Rocket size={14} /> Generate Video
           </button>
         </div>
       </div>
@@ -1339,8 +1371,8 @@ export default function ContentSwarm() {
         <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 flex items-center gap-3">
           <AlertCircle size={16} className="text-amber-400 flex-shrink-0" />
           <div className="text-xs">
-            <span className="text-amber-400 font-bold">DEV MODE ACTIVE</span>
-            <span className="text-amber-400/70 ml-2">{devModeCount} creative{devModeCount > 1 ? 's' : ''} using placeholder video</span>
+            <span className="text-amber-400 font-bold">PLACEHOLDER VIDEOS</span>
+            <span className="text-amber-400/70 ml-2">{devModeCount} older creative{devModeCount > 1 ? 's use' : ' uses'} a placeholder video. These can no longer be posted; delete or re-generate them.</span>
           </div>
         </div>
       )}
@@ -1397,7 +1429,7 @@ export default function ContentSwarm() {
         ) : creatives.length === 0 ? (
           <div className="text-center py-10 space-y-3">
             <Rocket size={28} className="text-lumina-border mx-auto" />
-            <p className="text-lumina-dim text-sm">No creatives yet. Start the engine or click <span className="text-lumina-pulse font-bold">Generate + Run</span>.</p>
+            <p className="text-lumina-dim text-sm">No creatives yet. Start the engine or click <span className="text-lumina-pulse font-bold">Generate Video</span>.</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -1408,7 +1440,7 @@ export default function ContentSwarm() {
 
       {/* Distribution channels — shows real distribution data */}
       <div className="card-glow">
-        <div className="section-header"><Globe size={14} /> Auto-Distribution Channels</div>
+        <div className="section-header"><Globe size={14} /> Distribution Channels <span className="text-[10px] text-lumina-dim font-normal ml-2">connection status is not checked here</span></div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
           {DISTRIBUTION_PLATFORMS.map(p => {
             // Count how many creatives were actually distributed to this platform
@@ -1419,7 +1451,7 @@ export default function ContentSwarm() {
             const platformViews = creatives
               .filter(c => c.distributed_to?.includes(p.name))
               .reduce((sum, c) => sum + (c.views ?? 0), 0)
-            const isConnected = p.name === 'Twitter/X' // Only Twitter is actually connected
+            const isConnected = p.name === 'Twitter/X' // the only platform this page posts to (uses server X keys, not verified here)
             return (
               <div key={p.name} className={clsx('p-3 rounded-lg border bg-lumina-bg/40 text-center transition-all hover:border-lumina-pulse/40', p.color)}>
                 <div className="text-lg mb-1">{p.icon}</div>
@@ -1429,7 +1461,7 @@ export default function ContentSwarm() {
                     {distributed} posted{platformViews > 0 ? ` - ${platformViews} views` : ''}
                   </div>
                 ) : isConnected ? (
-                  <div className="text-[10px] text-amber-400 mt-0.5">Ready</div>
+                  <div className="text-[10px] text-amber-400 mt-0.5">Needs X keys on server</div>
                 ) : (
                   <div className="text-[10px] text-lumina-muted mt-0.5">Not connected</div>
                 )}

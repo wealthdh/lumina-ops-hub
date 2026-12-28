@@ -402,8 +402,10 @@ async function fixStuckCreatives(): Promise<void> {
       log(`FAILSAFE: stuck creative ${row.id.slice(0, 8)} → ready`, 'success')
     }
 
-    // Testing without video, older than 3 minutes → back to queued if retry_count < 3
-    const threeMinAgo = new Date(Date.now() - 180_000).toISOString()
+    // Testing without video, older than 10 minutes → back to queued if retry_count < 3.
+    // (Was 3 minutes, shorter than the 5-minute Kling wait, so a video still being generated
+    // could be re-queued and paid for twice.)
+    const threeMinAgo = new Date(Date.now() - 600_000).toISOString()
     const { data: stale } = await supabase
       .from('ugc_creatives')
       .select('id, retry_count')
