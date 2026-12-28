@@ -256,3 +256,28 @@ bridge requires a key). `vite build` passes.
 ## Deploy status / blockers
 Nothing merged or deployed to production. Remaining steps for the owner: the three settings,
 then the merge and the steps above. Further audit notes are kept in the owner's private handoff.
+
+## Full app audit (Dec 28, branch fix/full-audit, stacked on chore/remove-mt5 / PR #3)
+Not merged, not deployed. Production is still the April build, so the live site shows none of this.
+
+What changed (per tab):
+- Shell/Sidebar: Money Flow, Client Acquisition, Agent Fleet, AI Education Hub and Settings were blank or unreachable (routes lost in commit 7424fb6); routed again. "24/7 AUTO - ALL JOBS LIVE" claim removed.
+- Ops Hub dashboard: garbled stat cards (double-encoded UTF-8 in OpsHub.tsx) fixed; job cards say ACTIVE/PAUSED and "status is a label"; earnings come only from logged income (no seeded profit or projections); dead buttons removed; briefing uses local date; errors shown instead of silent failures.
+- Money Flow, Scenario Runner, Tax Shield Vault, Cash Out History: fake numbers and do-nothing buttons removed; real CSV export; table crash fixed.
+- Cash Out modal: confirmation added before bank and card payouts.
+- Lead-to-Cash Funnel: invoice send needs an explicit confirm naming amount and email (client and edge function); "Contacted" now writes existing columns; lead names HTML-escaped in proposal/contract pages.
+- Client Acquisition, Synergy Brain: invented stats and fake buttons removed or marked "not built".
+- Digital Asset Store: orders read through the admin route; confirms before store setup and checkout; plans without a Stripe price marked "NOT SET UP".
+- UGC Swarm / Growth Dashboard: mojibake repaired; inserts fixed (status/user_id); no placeholder video is ever saved or posted; every paid generation and public post asks first; browser auto-post off by default; server auto-post only when AUTO_POST_ENABLED="true"; open redirect in track-click closed; invented income claims removed from captions.
+- Polymarket Markets: Gamma API parsing fixed (prices showed 0¢). Poly Script Trader is read-only and honest. polymarket-trade edge function: admin sign-in, POLYMARKET_TRADING_ENABLED kill switch (off by default), exact confirm and max bet.
+- Agent Fleet, AI Education Hub, Settings: fake activity, fake "Connected" badges and hard-coded identity removed.
+
+Tests: `node --test tests/*.test.mjs` 64/64 pass (new: polymarket-trade guard, placeholder checks). No npm install was run here, so `tsc`/`vite build` were not run; the Vercel preview build is the build check. Syntax transpile of every changed TS file: 0 diagnostics.
+
+New env var names (set by the owner, values never in git): AUTO_POST_ENABLED, POLYMARKET_TRADING_ENABLED, POLYMARKET_MAX_BET_USDC, ADMIN_USER_IDS (also as a Supabase function secret), KLING_ACCESS_KEY / KLING_SECRET_KEY if paid video is kept. Remove VITE_KLING_API_KEY from Vercel if present (VITE_ values are public).
+
+Edge functions changed (deploy separately, owner's yes): polymarket-trade, generate-lead-package.
+
+Free / cheapest options for every paid piece: docs/FREE_ALTERNATIVES.md.
+
+Rollback: close the PR or revert the merge commits; no database changes in this branch.
