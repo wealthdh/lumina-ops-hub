@@ -1,9 +1,13 @@
 /**
- * Predictive 30-Day Simulator + Scenario Runner (1,000 Monte-Carlo runs)
+ * Scenario Runner — a hypothetical random-walk illustration (not a forecast).
+ * Starts from a saved montecarlo_results row if one exists, otherwise from
+ * the income you actually logged this month. The drift/volatility values are
+ * fixed assumptions in this file, not learned from your data.
  */
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { TrendingUp, RefreshCw, ChevronDown } from 'lucide-react'
 import { useMonteCarloResults } from '../hooks/useSupabaseData'
+import { usePortfolioEarnings } from '../hooks/useIncomeEntries'
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, ReferenceLine,
@@ -49,30 +53,42 @@ export default function MonteCarloSimulator() {
   const [chartData, setChartData] = useState<ReturnType<typeof buildChartData> | null>(null)
   const [runs] = useState(1000)
 
-  // ── LIVE from montecarlo_results Supabase table ───────────────────────────
+  // ── Saved scenarios (montecarlo_results table; nothing in the app writes it) ──
   const { data: scenarioData = [], isLoading: mcLoading } = useMonteCarloResults()
+  // ── Income actually logged this month (income_entries) ──
+  const { monthTotal } = usePortfolioEarnings()
 
   const mc = scenarioData.find((m) => m.scenario === scenario) ?? scenarioData[0]
 
-  // Default seed when no Supabase data exists yet — zeros until real data loads
-  const DEFAULT_SEED = { p10: 0, p25: 0, p50: 0, p75: 0, p90: 0, maxDrawdown: 0, sharpe: 0, runs: 0, scenario: 'Base Case' }
+  // Starting value: saved scenario median, else logged income this month.
+  const DEFAULT_SEED = { p10: 0, p25: 0, p50: monthTotal, p75: 0, p90: 0, maxDrawdown: 0, sharpe: 0, runs: 0, scenario: 'Base Case' }
   const activeMc = mc ?? DEFAULT_SEED
-  const hasRealData = !!mc
+  const startValue = activeMc.p50
+  const hasStart   = startValue > 0
 
   const runSimulation = useCallback(() => {
     setRunning(true)
     setTimeout(() => {
       const vol   = VOLATILITY_MAP[scenario as keyof typeof VOLATILITY_MAP] ?? 0.025
-      const paths = Array.from({ length: runs }, () => simulatePath(activeMc.p50, vol, 30))
+      const paths = Array.from({ length: runs }, () => simulatePath(startValue, vol, 30))
       setChartData(buildChartData(paths, 30))
       setRunning(false)
     }, 400)
-  }, [scenario, activeMc, runs])
+  }, [scenario, startValue, runs])
 
-  const data = chartData ?? buildChartData(
-    Array.from({ length: 200 }, () => simulatePath(activeMc.p50, 0.025, 30)),
-    30
+  // Memoised: previously this re-randomised on every render, so the chart jumped
+  const defaultData = useMemo(
+    () => buildChartData(Array.from({ length: 200 }, () => simulatePath(startValue, 0.025, 30)), 30),
+    [startValue],
   )
+  const data = chartData ?? defaultData
+
+  // Percentile cards: from the simulation just run (day 30), else the saved row
+  const last = chartData ? chartData[chartData.length - 1] : null
+  const cards = last
+    ? { p10: last.p10, p25: last.p25, p50: last.p50, p75: last.p75, p90: last.p90 }
+    : { p10: activeMc.p10, p25: activeMc.p25, p50: activeMc.p50, p75: activeMc.p75, p90: activeMc.p90 }
+  const fmtK = (v: number) => v >= 1000 ? `$${(v / 1000).toFixed(1)}k` : `$${Math.round(v).toLocaleString()}`
 
   if (mcLoading) {
     return (
@@ -87,8 +103,8 @@ export default function MonteCarloSimulator() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-lumina-text font-bold text-xl">Predictive Scenario Runner</h1>
-          <p className="text-lumina-dim text-sm">1,000 Monte-Carlo runs - 30-day revenue forecast</p>
+          <h1 className="text-lumina-text font-bold text-xl">Scenario Runner</h1>
+          <p className="text-lumina-dim text-sm">Hypothetical 30-day random walk ({runs.toLocaleString()} runs). An illustration, not a forecast.</p>
         </div>
         <div className="flex items-center gap-3">
           <div className="relative">
@@ -109,9 +125,10 @@ export default function MonteCarloSimulator() {
             <ChevronDown size={13} className="absolute right-2 top-2.5 text-lumina-dim pointer-events-none" />
           </div>
           <button
-            className="btn-pulse flex items-center gap-2 text-sm"
+            className="btn-pulse flex items-center gap-2 text-sm disabled:opacity-40"
             onClick={runSimulation}
-            disabled={running}
+            disabled={running || !hasStart}
+            title={hasStart ? undefined : 'Log some income first: there is nothing to simulate from $0'}
           >
             <RefreshCw size={14} className={running ? 'animate-spin' : ''} />
             {running ? `Running ${runs.toLocaleString()}...` : `Run ${runs.toLocaleString()} Sims`}
@@ -119,27 +136,28 @@ export default function MonteCarloSimulator() {
         </div>
       </div>
 
-      {/* Empty-state notice when no Supabase seed data */}
-      {!mc && !chartData && (
-        <div className="card text-center text-lumina-dim py-4 text-sm">
-          No saved scenarios in <code className="font-mono text-lumina-pulse">montecarlo_results</code> table — using default seed values.{' '}
-          <span className="text-xs">Hit <strong className="text-lumina-pulse">Run 1,000 Sims</strong> to generate a live forecast.</span>
-        </div>
-      )}
+      {/* Where the starting value comes from */}
+      <div className="card text-center text-lumina-dim py-3 text-xs">
+        {mc
+          ? <>Starting from a saved row in <code className="font-mono text-lumina-pulse">montecarlo_results</code> (entered in the database, not computed by this app).</>
+          : hasStart
+            ? <>Starting from the income you logged this month: <span className="font-mono text-lumina-text">${monthTotal.toLocaleString()}</span>.</>
+            : <>No data yet. No income is logged this month and no saved scenarios exist, so there is nothing to simulate.</>}
+      </div>
 
       {/* Scenario stats */}
       <div className="grid grid-cols-5 gap-3">
         {[
-          { label: 'P10 (Bear)',  value: activeMc.p10,   color: 'text-lumina-danger' },
-          { label: 'P25',         value: activeMc.p25,   color: 'text-lumina-warning' },
-          { label: 'P50 (Base)',  value: activeMc.p50,   color: 'text-lumina-pulse' },
-          { label: 'P75',         value: activeMc.p75,   color: 'text-lumina-success' },
-          { label: 'P90 (Bull)',  value: activeMc.p90,   color: 'text-lumina-gold' },
+          { label: 'P10 (Bear)',  value: cards.p10,   color: 'text-lumina-danger' },
+          { label: 'P25',         value: cards.p25,   color: 'text-lumina-warning' },
+          { label: 'P50 (Base)',  value: cards.p50,   color: 'text-lumina-pulse' },
+          { label: 'P75',         value: cards.p75,   color: 'text-lumina-success' },
+          { label: 'P90 (Bull)',  value: cards.p90,   color: 'text-lumina-gold' },
         ].map(({ label, value, color }) => (
           <div key={label} className="card-glow text-center">
             <div className="stat-label">{label}</div>
-            <div className={clsx('font-bold font-mono text-lg', color)}>
-              ${(value / 1000).toFixed(0)}k
+            <div className={clsx('font-bold font-mono text-lg', value > 0 ? color : 'text-lumina-dim')}>
+              {value > 0 ? fmtK(value) : '—'}
             </div>
           </div>
         ))}
@@ -149,7 +167,7 @@ export default function MonteCarloSimulator() {
       <div className="card-glow">
         <div className="section-header">
           <TrendingUp size={14} />
-          30-Day Revenue Forecast Fan
+          30-Day Hypothetical Range
         </div>
         <div className="h-80">
           <ResponsiveContainer width="100%" height="100%">
@@ -173,7 +191,7 @@ export default function MonteCarloSimulator() {
               <YAxis tick={{ fill: '#4a5568', fontSize: 10 }} tickLine={false} axisLine={false} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
               <Tooltip
                 contentStyle={{ background: '#141927', border: '1px solid #1e2640', borderRadius: 8, fontSize: 11 }}
-                formatter={(v: number) => [`$${v.toLocaleString()}`, '']}
+                formatter={(v: number) => [`$${Math.round(v).toLocaleString()}`, '']}
               />
               <Area type="monotone" dataKey="p90" stroke="#00e676" fill="url(#p90grad)" strokeWidth={1.5} strokeDasharray="4 2" dot={false} />
               <Area type="monotone" dataKey="p75" stroke="#00f5d480" fill="none" strokeWidth={1} dot={false} />
@@ -197,8 +215,8 @@ export default function MonteCarloSimulator() {
           <div className="section-header">Risk Metrics</div>
           <div className="space-y-3">
             {[
-              { label: 'Max Drawdown',    value: `${activeMc.maxDrawdown.toFixed(1)}%`,  color: activeMc.maxDrawdown > 20 ? 'text-lumina-danger' : 'text-lumina-warning' },
-              { label: 'Sharpe Ratio',    value: activeMc.sharpe.toFixed(2),              color: activeMc.sharpe > 2 ? 'text-lumina-success' : 'text-lumina-warning' },
+              { label: 'Max Drawdown (saved)', value: mc ? `${activeMc.maxDrawdown.toFixed(1)}%` : '—',  color: activeMc.maxDrawdown > 20 ? 'text-lumina-danger' : 'text-lumina-warning' },
+              { label: 'Sharpe Ratio (saved)', value: mc ? activeMc.sharpe.toFixed(2) : '—',              color: activeMc.sharpe > 2 ? 'text-lumina-success' : 'text-lumina-warning' },
               { label: 'Monte-Carlo Runs',value: activeMc.runs > 0 ? activeMc.runs.toLocaleString() : (chartData ? runs.toLocaleString() : '—'),  color: 'text-lumina-dim' },
             ].map(({ label, value, color }) => (
               <div key={label} className="flex justify-between text-sm">
@@ -224,7 +242,7 @@ export default function MonteCarloSimulator() {
                   >
                     <div className="flex justify-between">
                       <span>{m.scenario}</span>
-                      <span className="font-mono">${(m.p50 / 1000).toFixed(0)}k median</span>
+                      <span className="font-mono">{fmtK(m.p50)} median (saved)</span>
                     </div>
                   </button>
                 ))

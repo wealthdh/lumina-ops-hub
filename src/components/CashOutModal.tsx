@@ -199,6 +199,8 @@ export default function CashOutModal({ job, jobs, onClose }: Props) {
   // ── Submit bank withdrawal ────────────────────────────────────────────────
   const handleBankSubmit = useCallback(async () => {
     if (!plaidLinked || parsedAmount < 1) return
+    // Real money movement: require an explicit confirmation (previously one click sent it)
+    if (!window.confirm(`Send $${parsedAmount.toFixed(2)} by ACH to ${plaidName}? This moves real money and cannot be undone from this app.`)) return
     setPhase('processing')
     try {
       const result = await withdrawBank(parsedAmount, plaidTokenRef.current, plaidAccountId, idempotencyKey, job?.id)
@@ -216,11 +218,13 @@ export default function CashOutModal({ job, jobs, onClose }: Props) {
       setErrorMsg(e instanceof Error ? e.message : 'Bank transfer failed')
       setPhase('error')
     }
-  }, [plaidLinked, parsedAmount, plaidAccountId, idempotencyKey, job?.id, qc])
+  }, [plaidLinked, parsedAmount, plaidAccountId, plaidName, idempotencyKey, job?.id, qc])
 
   // ── Submit card withdrawal ────────────────────────────────────────────────
   const handleCardSubmit = useCallback(async () => {
     if (!stripeMethod || parsedAmount < 1) return
+    // Real money movement: require an explicit confirmation (previously one click sent it)
+    if (!window.confirm(`Send $${parsedAmount.toFixed(2)} as an instant payout to the card ending ${cardLast4}? This moves real money and cannot be undone from this app.`)) return
     setPhase('processing')
     try {
       const result = await withdrawCard(parsedAmount, stripeMethod, idempotencyKey, job?.id)
@@ -238,7 +242,7 @@ export default function CashOutModal({ job, jobs, onClose }: Props) {
       setErrorMsg(e instanceof Error ? e.message : 'Card payout failed')
       setPhase('error')
     }
-  }, [stripeMethod, parsedAmount, idempotencyKey, job?.id, qc])
+  }, [stripeMethod, parsedAmount, cardLast4, idempotencyKey, job?.id, qc])
 
   // ── Plaid Link ────────────────────────────────────────────────────────────
   const openPlaidLink = useCallback(async () => {
@@ -367,7 +371,7 @@ export default function CashOutModal({ job, jobs, onClose }: Props) {
                   ${parsedAmount.toFixed(2)} sent!
                 </div>
                 <div className="text-lumina-dim text-sm mt-1">
-                  {tab === 'crypto' && 'USDT on-chain transfer confirmed'}
+                  {tab === 'crypto' && 'USDT transfer submitted on-chain (check the explorer for confirmation)'}
                   {tab === 'bank'   && 'ACH transfer initiated (2–3 business days)'}
                   {tab === 'card'   && 'Stripe instant payout sent (within 30 min)'}
                 </div>
@@ -669,7 +673,7 @@ export default function CashOutModal({ job, jobs, onClose }: Props) {
 
         {/* Footer note */}
         <div className="px-5 pb-4 flex items-center gap-1.5 text-[10px] text-lumina-muted border-t border-lumina-border/50 pt-3">
-          <Shield size={10} /> Secured by Supabase RLS + 2FA verification
+          <Shield size={10} /> Crypto payouts need an emailed code; bank and card payouts ask you to confirm
         </div>
       </div>
     </div>

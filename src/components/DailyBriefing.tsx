@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { Volume2, VolumeX, Mic, AlertTriangle, TrendingUp, CheckCircle, Info, Loader } from 'lucide-react'
 import { useTodayBriefing } from '../hooks/useSupabaseData'
 import { useJobs } from '../hooks/useJobs'
@@ -27,54 +27,51 @@ function AlertPill({ alert }: { alert: BriefingAlert }) {
 }
 
 export default function DailyBriefing() {
-  // ── LIVE from daily_briefings Supabase table ────────────────────────────
+  // ── From the daily_briefings table (today's row, if any) ─────────────────
   const { data: briefingRow, isLoading: briefingLoading } = useTodayBriefing()
   const { data: jobs = [] }    = useJobs()
   const [playing,   setPlaying]   = useState(false)
   const [dismissed, setDismissed] = useState(false)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
-  // ── Auto-generate briefing from live data when no Supabase row exists ──
+  // Stop audio when the briefing unmounts
+  useEffect(() => () => { audioRef.current?.pause() }, [])
+
+  // ── Plain summary built from the database when no briefing row exists ──
+  // It only reports what is recorded: job status labels and logged income.
   const autoBriefing = useMemo<DailyBriefing | undefined>(() => {
     if (jobs.length === 0) return undefined
 
-    const activeJobs   = jobs.filter(j => j.status === 'active' || j.status === 'scaling')
+    const markedActive = jobs.filter(j => j.status === 'active' || j.status === 'scaling')
     const totalDaily   = jobs.reduce((s, j) => s + j.dailyProfit, 0)
     const totalMonthly = jobs.reduce((s, j) => s + j.monthlyProfit, 0)
-    const topJob       = [...jobs].sort((a, b) => b.dailyProfit - a.dailyProfit)[0]
-    const riskJobs     = jobs.filter(j => j.riskScore > 70)
-    const polyPnl      = 0  // no live poly pnl without position data
-    const total        = totalDaily
+    const topJob       = [...jobs].sort((a, b) => b.monthlyProfit - a.monthlyProfit)[0]
+    const earningJobs  = jobs.filter(j => j.monthlyProfit > 0).length
 
     const alerts: BriefingAlert[] = []
-
-    if (riskJobs.length > 0) {
+    if (totalMonthly === 0) {
       alerts.push({
-        type: 'risk',
-        message: `${riskJobs.map(j => j.name).join(', ')} ${riskJobs.length === 1 ? 'has' : 'have'} elevated risk score (>70). Review position sizing.`,
-        urgency: riskJobs.some(j => j.riskScore > 85) ? 'critical' : 'high',
-      })
-    }
-    if (topJob && topJob.dailyProfit > 0) {
-      alerts.push({
-        type: 'opportunity',
-        message: `${topJob.name} is your top earner today at $${topJob.dailyProfit.toFixed(0)}/day. Consider scaling allocation.`,
+        type: 'info',
+        message: 'No income has been logged this month. Use "Log $" on a job card when money actually comes in.',
         urgency: 'low',
       })
     }
-    alerts.push({
-      type: 'action',
-      message: `Run the Money Flow Optimizer tonight to rebalance your ${jobs.length} active income streams.`,
-      urgency: 'low',
-    })
+    if (markedActive.length > 0) {
+      alerts.push({
+        type: 'info',
+        message: `${markedActive.length} job${markedActive.length === 1 ? ' is' : 's are'} marked active. That is a label only: nothing runs automatically because of it.`,
+        urgency: 'low',
+      })
+    }
 
     const topPriorities = [
-      `Review ${activeJobs.length} active jobs — projected monthly: $${totalMonthly.toLocaleString()}`,
-      topJob ? `Scale ${topJob.name} — highest ROI at ${topJob.roi.toFixed(0)}%` : 'Review job portfolio',
-      'Execute nightly PuLP allocation rebalance',
-      'Review Polymarket market movers',
+      totalMonthly > 0 && topJob
+        ? `${topJob.name} has the most logged income this month ($${topJob.monthlyProfit.toLocaleString()})`
+        : 'Pick one job and get its first real sale',
+      'Log every payment you receive so these numbers stay true',
     ]
 
-    const summary = `Good morning. You have ${activeJobs.length} of ${jobs.length} income streams active today, generating a combined $${totalDaily.toFixed(0)} in daily revenue. Projected monthly income across all streams: $${totalMonthly.toLocaleString()}. ${riskJobs.length > 0 ? `Watch: ${riskJobs.map(j => j.name).join(', ')} showing elevated risk.` : 'All risk scores within normal range.'} Your highest-performing asset is ${topJob?.name ?? 'not yet determined'}.`
+    const summary = `${markedActive.length} of ${jobs.length} jobs are marked active. Logged income: $${totalDaily.toLocaleString()} today and $${totalMonthly.toLocaleString()} this month, across ${earningJobs} job${earningJobs === 1 ? '' : 's'} with income.`
 
     return {
       id:            'auto-generated',
@@ -84,8 +81,8 @@ export default function DailyBriefing() {
       alerts,
       pnlSummary: {
         mt5:        0,
-        polymarket: polyPnl,
-        total,
+        polymarket: 0,
+        total:      totalDaily,
       },
     }
   }, [jobs])
@@ -110,19 +107,33 @@ export default function DailyBriefing() {
       <div className="card-glow border-l-2 border-l-lumina-border">
         <div className="flex items-center gap-2 mb-2">
           <Mic size={16} className="text-lumina-muted" />
-          <span className="section-header mb-0">AI Daily Briefing</span>
+          <span className="section-header mb-0">Daily Briefing</span>
           <span className="text-lumina-dim text-xs">{today}</span>
         </div>
         <div className="flex items-center gap-2">
-          <Loader size={12} className="text-lumina-pulse animate-spin" />
-          <p className="text-lumina-dim text-sm">Connecting to live data streams…</p>
+          <p className="text-lumina-dim text-sm">No briefing for today and no jobs to summarize yet.</p>
         </div>
       </div>
     )
   }
 
   const isAutoGenerated = briefing.id === 'auto-generated'
-  const pnl = briefing.pnlSummary
+  const polyPnl  = Number(briefing.pnlSummary?.polymarket ?? 0) || 0
+  const totalPnl = Number(briefing.pnlSummary?.total ?? 0) || 0
+
+  function toggleAudio() {
+    if (!briefing?.audioUrl) return
+    if (!audioRef.current) {
+      audioRef.current = new Audio(briefing.audioUrl)
+      audioRef.current.onended = () => setPlaying(false)
+    }
+    if (playing) {
+      audioRef.current.pause()
+      setPlaying(false)
+    } else {
+      void audioRef.current.play().then(() => setPlaying(true)).catch(() => setPlaying(false))
+    }
+  }
 
   return (
     <div className="card-glow border-l-2 border-l-lumina-pulse relative overflow-hidden">
@@ -133,41 +144,48 @@ export default function DailyBriefing() {
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
-            <Mic size={16} className="text-lumina-pulse animate-pulse-slow" />
-            <span className="section-header mb-0">AI Daily Briefing</span>
+            <Mic size={16} className="text-lumina-pulse" />
+            <span className="section-header mb-0">Daily Briefing</span>
             {isAutoGenerated && (
-              <span className="text-xs bg-lumina-pulse/20 text-lumina-pulse border border-lumina-pulse/30 px-1.5 py-0.5 rounded font-mono">
-                LIVE AUTO
+              <span className="text-xs bg-lumina-bg text-lumina-dim border border-lumina-border px-1.5 py-0.5 rounded font-mono">
+                SUMMARY FROM YOUR DATA
               </span>
             )}
           </div>
           <span className="text-lumina-dim text-xs">{today}</span>
         </div>
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => setPlaying((p) => !p)}
-            className="flex items-center gap-1.5 text-xs text-lumina-dim hover:text-lumina-pulse transition-colors"
-          >
-            {playing ? <VolumeX size={14} /> : <Volume2 size={14} />}
-            {playing ? 'Pause' : 'Play Audio'}
-          </button>
+          {/* Audio only when the briefing row has a recording; the old button toggled nothing */}
+          {briefing.audioUrl && (
+            <button
+              onClick={toggleAudio}
+              className="flex items-center gap-1.5 text-xs text-lumina-dim hover:text-lumina-pulse transition-colors"
+            >
+              {playing ? <VolumeX size={14} /> : <Volume2 size={14} />}
+              {playing ? 'Pause' : 'Play Audio'}
+            </button>
+          )}
           <button onClick={() => setDismissed(true)} className="text-lumina-muted hover:text-lumina-dim text-xs px-2">✕</button>
         </div>
       </div>
 
-      {/* PnL bar — LIVE numbers from daily_briefings.pnl_poly / pnl_total */}
+      {/* PnL bar: briefing row numbers, or logged income today for the summary */}
       <div className="flex gap-4 mb-4 p-3 bg-lumina-bg/60 rounded-lg">
+        {!isAutoGenerated && (
+          <>
+            <div className="text-center">
+              <div className="text-lumina-dim text-xs mb-0.5">Polymarket</div>
+              <div className={clsx('font-mono font-bold text-sm', polyPnl >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>
+                {polyPnl >= 0 ? '+' : ''}${polyPnl.toLocaleString()}
+              </div>
+            </div>
+            <div className="w-px bg-lumina-border" />
+          </>
+        )}
         <div className="text-center">
-          <div className="text-lumina-dim text-xs mb-0.5">Polymarket</div>
-          <div className={clsx('font-mono font-bold text-sm', pnl.polymarket >= 0 ? 'text-lumina-success' : 'text-lumina-danger')}>
-            {pnl.polymarket >= 0 ? '+' : ''}${pnl.polymarket.toLocaleString()}
-          </div>
-        </div>
-        <div className="w-px bg-lumina-border" />
-        <div className="text-center">
-          <div className="text-lumina-dim text-xs mb-0.5">Total PnL</div>
-          <div className={clsx('font-mono font-bold text-sm', pnl.total >= 0 ? 'text-lumina-pulse' : 'text-lumina-danger')}>
-            {pnl.total >= 0 ? '+' : ''}${pnl.total.toLocaleString()}
+          <div className="text-lumina-dim text-xs mb-0.5">{isAutoGenerated ? 'Logged today' : 'Total PnL'}</div>
+          <div className={clsx('font-mono font-bold text-sm', totalPnl >= 0 ? 'text-lumina-pulse' : 'text-lumina-danger')}>
+            {!isAutoGenerated && totalPnl >= 0 ? '+' : ''}${totalPnl.toLocaleString()}
           </div>
         </div>
       </div>

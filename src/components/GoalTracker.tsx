@@ -2,7 +2,7 @@
  * GoalTracker — Daily revenue goals with live progress per job
  *
  * Goals are stored in Supabase job_goals table.
- * Falls back to auto-calculated targets (10% above recent avg) if no goals set.
+ * Jobs without a saved goal show "No goal set"; progress uses logged income only.
  */
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -24,10 +24,11 @@ function useJobGoals() {
     queryFn: async () => {
       const { data: { user } } = await supabase.auth.getUser()
       if (!user) return []
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('job_goals')
         .select('*')
         .eq('user_id', user.id)
+      if (error) throw new Error(error.message)
       if (!data) return []
       return data.map((r: Record<string, unknown>) => ({
         jobId:     String(r.job_id    ?? ''),
@@ -40,12 +41,13 @@ function useJobGoals() {
   const upsertGoal = useMutation({
     mutationFn: async (goal: JobGoal) => {
       const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return
-      await supabase.from('job_goals').upsert({
+      if (!user) throw new Error('Not signed in')
+      const { error } = await supabase.from('job_goals').upsert({
         user_id:    user.id,
         job_id:     goal.jobId,
         daily_goal: goal.dailyGoal,
       }, { onConflict: 'user_id,job_id' })
+      if (error) throw new Error(error.message)
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['job_goals'] }),
   })
@@ -98,7 +100,11 @@ function GoalRow({ jobId, jobName, dailyEarned, dailyGoal, weeklyEarned, onSetGo
                 className="w-16 bg-lumina-bg border border-lumina-pulse rounded px-1.5 py-0.5 text-[10px] font-mono text-lumina-text outline-none"
                 autoFocus
               />
-              <button onClick={() => { onSetGoal(Number(input)); setEditing(false) }}
+              <button onClick={() => {
+                  const g = Number(input)
+                  if (Number.isFinite(g) && g >= 0) onSetGoal(g)
+                  setEditing(false)
+                }}
                 className="text-lumina-success hover:text-lumina-success/80">
                 <Save size={10} />
               </button>
@@ -205,7 +211,7 @@ export default function GoalTracker() {
               key={job.id}
               jobId={job.id}
               jobName={job.name}
-              dailyEarned={earned?.todayUsd    ?? (job.dailyProfit > 0 ? job.dailyProfit : 0)}
+              dailyEarned={earned?.todayUsd    ?? 0}
               dailyGoal={goal?.dailyGoal       ?? 0}
               weeklyEarned={earned?.weekUsd    ?? 0}
               onSetGoal={(g) => void upsertGoal.mutateAsync({
@@ -217,6 +223,11 @@ export default function GoalTracker() {
         })}
       </div>
 
+      {upsertGoal.isError && (
+        <div className="mt-3 text-[10px] text-lumina-danger text-center">
+          Could not save goal: {upsertGoal.error instanceof Error ? upsertGoal.error.message : 'unknown error'}
+        </div>
+      )}
       <div className="mt-3 text-[10px] text-lumina-muted text-center">
         Click the pencil icon to set a daily goal for any job
       </div>

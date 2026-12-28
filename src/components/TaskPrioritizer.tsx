@@ -1,9 +1,9 @@
 /**
- * Smart Task Prioritizer + Auto-Delegate
+ * Task Prioritizer (sorted by priority; read-only)
  * Pulls tasks from auto_tasks via the useJobs hook (which joins auto_tasks).
  */
-import { useState, useEffect } from 'react'
-import { CheckSquare, Cpu, Clock, ChevronDown, ChevronUp, Loader, CheckCircle } from 'lucide-react'
+import { useState } from 'react'
+import { CheckSquare, Clock, ChevronDown, ChevronUp, Loader } from 'lucide-react'
 import { useJobs } from '../hooks/useJobs'
 import type { AutoTask } from '../lib/types'
 import clsx from 'clsx'
@@ -19,16 +19,6 @@ export default function TaskPrioritizer() {
   // ── LIVE from ops_jobs + auto_tasks (joined in useJobs query) ────────────
   const { data: jobs = [], isLoading } = useJobs()
   const [expanded,  setExpanded]  = useState(false)
-  const [delegated, setDelegated] = useState<Set<string>>(new Set())
-  const [delegationFeedback, setDelegationFeedback] = useState<string | null>(null)
-
-  // Auto-hide feedback after 4 seconds
-  useEffect(() => {
-    if (delegationFeedback) {
-      const timer = setTimeout(() => setDelegationFeedback(null), 4000)
-      return () => clearTimeout(timer)
-    }
-  }, [delegationFeedback])
 
   const allTasks: (AutoTask & { jobName: string })[] = jobs.flatMap((j) =>
     j.tasks.map((t) => ({ ...t, jobName: j.name }))
@@ -41,10 +31,6 @@ export default function TaskPrioritizer() {
 
   const visible        = expanded ? sorted : sorted.slice(0, 5)
   const criticalCount  = sorted.filter((t) => t.priority === 'critical' && t.status !== 'done').length
-
-  function delegate(id: string) {
-    setDelegated((prev) => new Set([...prev, id]))
-  }
 
   if (isLoading) {
     return (
@@ -68,42 +54,19 @@ export default function TaskPrioritizer() {
       <div className="flex items-center justify-between mb-3">
         <div className="section-header mb-0">
           <CheckSquare size={14} />
-          Smart Task Prioritizer
+          Task Prioritizer
           {criticalCount > 0 && (
             <span className="badge-danger badge ml-2">{criticalCount} CRITICAL</span>
           )}
         </div>
-        <button
-          onClick={() => {
-            const ids = sorted.filter((t) => t.status !== 'done').map((t) => t.id)
-            setDelegated(new Set(ids))
-            setDelegationFeedback(`${ids.length} task${ids.length !== 1 ? 's' : ''} delegated to AI`)
-          }}
-          className={clsx(
-            'text-xs transition-colors flex items-center gap-1',
-            delegationFeedback
-              ? 'text-lumina-success'
-              : 'text-lumina-dim hover:text-lumina-pulse'
-          )}
-        >
-          {delegationFeedback ? (
-            <>
-              <CheckCircle size={11} />
-              {delegationFeedback}
-            </>
-          ) : (
-            <>
-              <Cpu size={11} />
-              Delegate All to AI
-            </>
-          )}
-        </button>
+        {/* The old "Delegate All to AI" / "→ AI" buttons only changed local
+            screen state; no AI or worker picked the tasks up. Removed. */}
+        <span className="text-[10px] text-lumina-muted">Task list from the database</span>
       </div>
 
       <div className="space-y-1.5">
         {visible.map((task) => {
-          const cfg    = PRIORITY_CONFIG[task.priority]
-          const isDel  = delegated.has(task.id)
+          const cfg    = PRIORITY_CONFIG[task.priority] ?? PRIORITY_CONFIG.low
           const isDone = task.status === 'done'
 
           return (
@@ -124,8 +87,8 @@ export default function TaskPrioritizer() {
                   )}>
                     {task.title}
                   </span>
-                  {(isDel || task.assignedTo === 'ai') && !isDone && (
-                    <span className="text-[10px] text-lumina-pulse font-mono flex-shrink-0">⟳ AI</span>
+                  {task.assignedTo === 'ai' && !isDone && (
+                    <span className="text-[10px] text-lumina-dim font-mono flex-shrink-0" title="assigned_to = ai in the database; no AI runs it">assigned: ai</span>
                   )}
                 </div>
                 <div className="text-[10px] text-lumina-muted">{task.jobName}</div>
@@ -137,14 +100,6 @@ export default function TaskPrioritizer() {
                     <Clock size={9} />
                     {task.estimatedMinutes}m
                   </span>
-                )}
-                {!isDone && !isDel && task.assignedTo !== 'ai' && (
-                  <button
-                    onClick={() => delegate(task.id)}
-                    className="text-[10px] text-lumina-dim hover:text-lumina-pulse transition-colors opacity-0 group-hover:opacity-100 px-1.5 py-0.5 rounded border border-transparent hover:border-lumina-pulse/30"
-                  >
-                    → AI
-                  </button>
                 )}
               </div>
             </div>

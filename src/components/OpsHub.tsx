@@ -19,7 +19,11 @@ import WalletPanel from './WalletPanel'
 import EarningsTicker from './EarningsTicker'
 import GoalTracker from './GoalTracker'
 import WithdrawalHistory from './WithdrawalHistory'
-// ââ Real data hooks âââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+import MoneyFlowOptimizer from './MoneyFlowOptimizer'
+import CustomerAcquisitionEngine from './CustomerAcquisitionEngine'
+import AgentOrchestrator from './AgentOrchestrator'
+import AIEducationHub from './AIEducationHub'
+// ── Real data hooks ─────────────────────────────────────────────────────────
 import { useJobs, useJobStats } from '../hooks/useJobs'
 import { useTodayBriefing, usePolyMarkets } from '../hooks/useSupabaseData'
 import { useCryptoPrices, formatCryptoPrice } from '../hooks/useCryptoPrices'
@@ -30,7 +34,7 @@ interface OpsHubProps {
   activeTab: string
 }
 
-// ââ Ticker bar â live CoinGecko prices + live Polymarket âââ
+// ── Ticker bar — live CoinGecko prices + live Polymarket ───
 function TickerBar() {
   const { data: prices }  = useCryptoPrices()
   const { data: polyMarkets = [] } = usePolyMarkets()
@@ -45,10 +49,10 @@ function TickerBar() {
   // Live Polymarket tickers from Supabase poly_markets table
   const polyTicks = polyMarkets.slice(0, 4).map((m) => {
     const yesPrice = m.outcomes?.[0]?.price ?? 0
-    const tag = m.question.length > 18 ? m.question.slice(0, 16) + 'â¦' : m.question
+    const tag = m.question.length > 18 ? m.question.slice(0, 16) + '…' : m.question
     return {
       s: `POLY:${tag}`,
-      p: `${Math.round(yesPrice * 100)}Â¢`,
+      p: `${Math.round(yesPrice * 100)}¢`,
       c: yesPrice >= 0.5 ? 'YES' : 'NO',
       pos: yesPrice >= 0.5,
     }
@@ -71,7 +75,7 @@ function TickerBar() {
   )
 }
 
-// ââ Stat card ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ── Stat card ────────────────────────────────────────────────────────────────
 function StatCard({ label, value, sub, color = 'text-lumina-pulse', pulse = false }: {
   label: string; value: string; sub?: string; color?: string; pulse?: boolean
 }) {
@@ -84,17 +88,18 @@ function StatCard({ label, value, sub, color = 'text-lumina-pulse', pulse = fals
   )
 }
 
-// ââ Main dashboard ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ── Main dashboard ────────────────────────────────────────────────────────────
 function Dashboard() {
   const { data: jobs = [],   isLoading: jobsLoading } = useJobs()
   const { data: briefing,    isLoading: briefLoading } = useTodayBriefing()
 
-  const pnl   = briefing?.pnlSummary ?? { mt5: 0, polymarket: 0, total: 0 }
+  // Guard against null/NaN numbers from the briefing row
+  const pnlTotal = Number(briefing?.pnlSummary?.total ?? 0) || 0
   const stats = useJobStats(jobs)
 
   const [lastRefresh, setLastRefresh] = useState(new Date())
 
-  // ââ Cash Out modal state ââââââââââââââââââââââââââââââââââââââââââââââââââ
+  // ── Cash Out modal state ──────────────────────────────────────────────────
   // null = closed, Job = single-job modal, 'all' = global cash-out
   const [cashOutTarget, setCashOutTarget] = useState<Job | 'all' | null>(null)
 
@@ -111,8 +116,9 @@ function Dashboard() {
   }, [refresh])
 
   const loading = jobsLoading || briefLoading
-  // Daily earnings from active jobs â this is what's actually available to cash out today
-  const totalAvailable = stats.activeDailyTotal
+  // Income logged today across jobs (from income_entries). The Cash Out modal
+  // checks the real withdrawable balance itself.
+  const totalAvailable = stats.totalDaily
 
   return (
     <div className="space-y-6">
@@ -129,7 +135,7 @@ function Dashboard() {
       {/* Task Prioritizer */}
       <TaskPrioritizer />
 
-      {/* Live earnings ticker + wallet panel â side by side */}
+      {/* Live earnings ticker + wallet panel — side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <EarningsTicker />
         <WalletPanel />
@@ -139,25 +145,24 @@ function Dashboard() {
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatCard
           label="Today's PnL"
-          value={pnl.total !== 0 ? `${pnl.total >= 0 ? '+' : ''}$${pnl.total.toLocaleString()}` : 'â'}
-          sub="From daily briefing"
-          color="text-lumina-success"
-          pulse
+          value={briefing ? `${pnlTotal >= 0 ? '+' : ''}$${pnlTotal.toLocaleString()}` : '—'}
+          sub={briefing ? 'From today\'s briefing record' : 'No briefing record for today'}
+          color={pnlTotal >= 0 ? 'text-lumina-success' : 'text-lumina-danger'}
         />
         <StatCard
-          label="Monthly Revenue"
-          value={stats.totalMonthly > 0 ? `$${(stats.totalMonthly / 1000).toFixed(1)}k` : 'â'}
-          sub={stats.totalProjected > 0 ? `Proj: $${(stats.totalProjected / 1000).toFixed(1)}k` : undefined}
+          label="Logged Income (Month)"
+          value={stats.totalMonthly > 0 ? `$${stats.totalMonthly.toLocaleString()}` : '$0'}
+          sub={stats.totalMonthly > 0 ? 'From income you logged' : 'No income logged yet'}
           color="text-lumina-pulse"
         />
         {/* Global Cash Out card */}
         <div className="card-glow flex flex-col gap-2">
-          <div className="stat-label">Today's Earnings</div>
+          <div className="stat-label">Logged Income (Today)</div>
           <div className="stat-value text-lumina-success">
-            {totalAvailable > 0 ? `$${totalAvailable.toLocaleString()}` : 'â'}
+            {`$${stats.totalDaily.toLocaleString()}`}
           </div>
           <div className="text-[10px] text-lumina-dim">
-            {stats.activeCount > 0 ? `${stats.activeCount} active jobs` : 'No active jobs'}
+            {`${stats.activeCount} of ${jobs.length} jobs marked active (label only)`}
           </div>
           {totalAvailable > 0 && (
             <button
@@ -176,7 +181,7 @@ function Dashboard() {
         <div className="flex items-center justify-between mb-4">
           <div className="section-header mb-0">
             <Zap size={14} />
-            Top {jobs.length} Revenue Jobs
+            Jobs ({jobs.length})
           </div>
           <div className="flex items-center gap-3">
             {jobs.length > 0 && totalAvailable > 0 && (
@@ -188,9 +193,8 @@ function Dashboard() {
                 Cash Out Today ${totalAvailable.toLocaleString()}
               </button>
             )}
-            <div className="flex items-center gap-2 text-xs text-lumina-dim">
-              <div className="pulse-dot" />
-              Live - {lastRefresh.toLocaleTimeString()}
+            <div className="text-xs text-lumina-dim">
+              Updated {lastRefresh.toLocaleTimeString()}
             </div>
           </div>
         </div>
@@ -198,8 +202,6 @@ function Dashboard() {
         {jobs.length === 0 && !jobsLoading ? (
           <div className="card text-center text-lumina-dim py-10 text-sm">
             No jobs found in <code className="font-mono text-lumina-pulse">ops_jobs</code> table.
-            <br />
-            <span className="text-xs mt-1 block">Run <code>supabase/seed_demo.sql</code> to populate.</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -215,13 +217,13 @@ function Dashboard() {
         )}
       </div>
 
-      {/* Goal Tracker + Withdrawal History â side by side */}
+      {/* Goal Tracker + Withdrawal History — side by side */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <GoalTracker />
         <WithdrawalHistory />
       </div>
 
-      {/* ââ Cash Out Modal (portal) ââ */}
+      {/* ── Cash Out Modal (portal) ── */}
       {cashOutTarget !== null && (
         <CashOutModal
           job={cashOutTarget !== 'all' ? cashOutTarget : undefined}
@@ -233,7 +235,7 @@ function Dashboard() {
   )
 }
 
-// ââ Tab router ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ── Tab router ────────────────────────────────────────────────────────────────
 export default function OpsHub({ activeTab }: OpsHubProps) {
   return (
     <div className="min-h-screen">
@@ -250,6 +252,10 @@ export default function OpsHub({ activeTab }: OpsHubProps) {
         {activeTab === 'tax-optimizer'    && <TaxOptimizer />}
         {activeTab === 'transactions'     && <TransactionHistory />}
         {activeTab === 'growth'           && <GrowthDashboard />}
+        {activeTab === 'money-flow'       && <MoneyFlowOptimizer />}
+        {activeTab === 'customer-acquisition' && <CustomerAcquisitionEngine />}
+        {activeTab === 'agent-orchestrator'   && <AgentOrchestrator />}
+        {activeTab === 'education'        && <AIEducationHub />}
       </div>
     </div>
   )
