@@ -94,7 +94,7 @@ function LoginScreen() {
   const [showPw, setShowPw]       = useState(false)
   const [loading, setLoading]     = useState(false)
   const [error, setError]         = useState<string | null>(null)
-  const [mode, setMode]           = useState<'login' | 'signup' | 'reset'>('login')
+  const [mode, setMode]           = useState<'login' | 'signup' | 'reset' | 'link'>('login')
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
@@ -104,7 +104,16 @@ function LoginScreen() {
     setLoading(true)
 
     try {
-      if (mode === 'reset') {
+      if (mode === 'link') {
+        // Password-free sign-in: emails a one-time sign-in link to an existing account only.
+        const { error } = await supabase.auth.signInWithOtp({
+          email,
+          options: { shouldCreateUser: false, emailRedirectTo: window.location.origin },
+        })
+        if (error) throw error
+        setSuccessMsg('Check your email for a sign-in link. Open it in this same browser (in Gmail, tap the three dots and choose Open in Safari or Chrome).')
+        setMode('login')
+      } else if (mode === 'reset') {
         // Sends a reset link to this address if it has an account. The link returns to this site
         // only if this address is in Supabase Auth's allowed redirect URLs (else the Site URL).
         const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin })
@@ -122,7 +131,10 @@ function LoginScreen() {
         setMode('login')
       }
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Authentication failed')
+      const msg = err instanceof Error ? err.message : 'Authentication failed'
+      setError(/invalid login credentials/i.test(msg)
+        ? "That email and password don't match. Tap \"Sign in without a password\" below to get a sign-in link by email instead."
+        : msg)
     } finally {
       setLoading(false)
     }
@@ -147,7 +159,7 @@ function LoginScreen() {
           <div className="flex items-center gap-2 mb-6">
             <Lock size={14} className="text-lumina-pulse" />
             <h2 className="text-lumina-text font-semibold text-sm">
-              {mode === 'login' ? 'Sign in to your account' : mode === 'reset' ? 'Reset your password' : 'Create account'}
+              {mode === 'login' ? 'Sign in to your account' : mode === 'reset' ? 'Reset your password' : mode === 'link' ? 'Sign in with an email link' : 'Create account'}
             </h2>
           </div>
 
@@ -181,7 +193,7 @@ function LoginScreen() {
             </div>
 
             {/* Password */}
-            {mode !== 'reset' && <div>
+            {mode !== 'reset' && mode !== 'link' && <div>
               <label className="text-xs text-lumina-dim block mb-1">Password</label>
               <div className="relative">
                 <Lock size={13} className="absolute left-3 top-2.5 text-lumina-dim pointer-events-none" />
@@ -210,7 +222,7 @@ function LoginScreen() {
               className="btn-pulse w-full flex items-center justify-center gap-2"
             >
               {loading && <Loader size={13} className="animate-spin" />}
-              {mode === 'login' ? 'Sign In' : mode === 'reset' ? 'Email me a reset link' : 'Create Account'}
+              {mode === 'login' ? 'Sign In' : mode === 'reset' ? 'Email me a reset link' : mode === 'link' ? 'Email me a sign-in link' : 'Create Account'}
             </button>
           </form>
 
@@ -221,6 +233,25 @@ function LoginScreen() {
           >
             {mode === 'reset' ? 'Back to sign in' : 'Forgot password?'}
           </button>
+
+          {mode === 'login' && (
+            <button
+              type="button"
+              onClick={() => { setError(null); setSuccessMsg(null); setMode('link') }}
+              className="mt-2 w-full text-center text-xs text-lumina-pulse hover:underline"
+            >
+              Sign in without a password (email me a link)
+            </button>
+          )}
+          {mode === 'link' && (
+            <button
+              type="button"
+              onClick={() => { setError(null); setSuccessMsg(null); setMode('login') }}
+              className="mt-2 w-full text-center text-xs text-lumina-pulse hover:underline"
+            >
+              Back to password sign in
+            </button>
+          )}
 
           {/* Public sign-up is disabled (Supabase Auth setting + admin allowlist). */}
           <p className="mt-4 text-center text-xs text-lumina-dim">Access is limited to authorized accounts.</p>
