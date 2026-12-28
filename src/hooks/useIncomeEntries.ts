@@ -264,3 +264,44 @@ export function useIncomeRealtimeSubscription() {
     return () => { void supabase.removeChannel(channel) }
   }, [qc])
 }
+
+// ─── Logged income for one calendar year, by quarter ─────────────────────────
+// Used by the Tax Shield Vault. Reads real income_entries rows only.
+
+export interface QuarterIncome {
+  q:      string   // e.g. "Q1 2026"
+  income: number
+}
+
+export function useIncomeByQuarter(year: number) {
+  return useQuery<{ quarters: QuarterIncome[]; ytd: number }>({
+    queryKey: ['income_by_quarter', year],
+    queryFn: async () => {
+      const empty = {
+        quarters: [1, 2, 3, 4].map(n => ({ q: `Q${n} ${year}`, income: 0 })),
+        ytd: 0,
+      }
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return empty
+
+      const { data, error } = await supabase
+        .from('income_entries')
+        .select('amount, entry_date')
+        .eq('user_id', user.id)
+        .gte('entry_date', `${year}-01-01`)
+        .lte('entry_date', `${year}-12-31`)
+      if (error) throw new Error(error.message)
+
+      const totals = [0, 0, 0, 0]
+      for (const e of (data ?? []) as Array<{ amount: number; entry_date: string }>) {
+        const month = Number(String(e.entry_date).slice(5, 7))   // 1-12
+        if (month >= 1 && month <= 12) totals[Math.floor((month - 1) / 3)] += Number(e.amount) || 0
+      }
+      return {
+        quarters: totals.map((income, i) => ({ q: `Q${i + 1} ${year}`, income })),
+        ytd: totals.reduce((s, v) => s + v, 0),
+      }
+    },
+    staleTime: 60_000,
+  })
+}

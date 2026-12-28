@@ -50,8 +50,12 @@ function StatCard({ icon, label, value, sub, accent = 'text-lumina-pulse' }: {
 
 // ─── Single row ───────────────────────────────────────────────────────────────
 
+// Fallback for rows whose method is not bank/card/crypto (older rows) — the
+// table used to crash on them because METHOD_CONFIG[method] was undefined.
+const UNKNOWN_METHOD = { label: 'Other', icon: <DollarSign size={13} />, color: 'text-lumina-dim' }
+
 function TxRow({ tx }: { tx: CashoutTransaction }) {
-  const method = METHOD_CONFIG[tx.method]
+  const method = METHOD_CONFIG[tx.method] ?? { ...UNKNOWN_METHOD, label: String(tx.method ?? 'Other') }
   const status = STATUS_CONFIG[tx.status] ?? STATUS_CONFIG['pending']
   const date   = new Date(tx.createdAt)
 
@@ -137,7 +141,7 @@ function ApprovalQueue() {
         {approvals.map((a) => (
           <div key={a.id} className="flex items-center justify-between bg-lumina-bg rounded-lg p-3 text-xs">
             <div className="flex items-center gap-3">
-              <span className="text-lumina-dim font-mono">{METHOD_CONFIG[a.method].label}</span>
+              <span className="text-lumina-dim font-mono">{METHOD_CONFIG[a.method]?.label ?? String(a.method)}</span>
               <span className="font-mono font-bold text-lumina-success">${a.amount.toLocaleString()}</span>
               <span className="text-lumina-muted">{a.reason}</span>
             </div>
@@ -163,7 +167,7 @@ export default function TransactionHistory() {
   const [methodFilter, setMethodFilter] = useState<MethodFilter>('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
 
-  const { data: txns = [], isLoading, refetch, isFetching } = useTransactionHistory(100)
+  const { data: txns = [], isLoading, refetch, isFetching, error: txError } = useTransactionHistory(100)
   const { data: daily }   = useDailyLimitInfo()
   const stats             = useCashoutStats()
 
@@ -181,7 +185,7 @@ export default function TransactionHistory() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-lumina-text font-bold text-xl">Cash Out History</h1>
-          <p className="text-lumina-dim text-sm mt-0.5">All withdrawals - real-time via Supabase</p>
+          <p className="text-lumina-dim text-sm mt-0.5">All withdrawals recorded in cashout_transactions</p>
         </div>
         <button
           onClick={() => void refetch()}
@@ -288,12 +292,16 @@ export default function TransactionHistory() {
             <Loader size={16} className="animate-spin text-lumina-pulse" />
             <span className="text-sm">Loading transactions…</span>
           </div>
+        ) : txError ? (
+          <div className="text-center py-12 text-sm text-lumina-danger">
+            Could not load withdrawals: {txError.message}
+          </div>
         ) : filtered.length === 0 ? (
           <div className="text-center py-12">
             <TrendingUp size={32} className="mx-auto text-lumina-muted mb-3" />
             <div className="text-lumina-dim text-sm">
               {txns.length === 0
-                ? 'No withdrawals yet. Cash out your first job to get started.'
+                ? 'No withdrawals yet.'
                 : 'No transactions match the current filters.'}
             </div>
           </div>
