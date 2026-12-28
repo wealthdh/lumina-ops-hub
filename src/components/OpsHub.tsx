@@ -15,6 +15,9 @@ import CashOutModal from './CashOutModal'
 import TransactionHistory from './TransactionHistory'
 import DigitalAssetStore from './DigitalAssetStore'
 import PolymarketScriptTrader from './PolymarketScriptTrader'
+import AgentOrchestrator from './AgentOrchestrator'
+import AIEducationHub from './AIEducationHub'
+import Settings from './Settings'
 import WalletPanel from './WalletPanel'
 import EarningsTicker from './EarningsTicker'
 import GoalTracker from './GoalTracker'
@@ -250,6 +253,9 @@ export default function OpsHub({ activeTab }: OpsHubProps) {
         {activeTab === 'tax-optimizer'    && <TaxOptimizer />}
         {activeTab === 'transactions'     && <TransactionHistory />}
         {activeTab === 'growth'           && <GrowthDashboard />}
+        {activeTab === 'agent-orchestrator' && <AgentOrchestrator />}
+        {activeTab === 'education'        && <AIEducationHub />}
+        {activeTab === 'settings'         && <Settings />}
       </div>
     </div>
   )
