@@ -294,3 +294,8 @@ Rollback: close the PR or revert the merge commits; no database changes in this 
 - Skill files v1 for every agent: agents/skills/*.md. Live versions are meant to live in agent_skills (versioned, one active per agent).
 - Migration supabase/migrations/20261228000000_agent_runs.sql (+ rollback) creates agent_runs (with cost_usd), agent_suggestions, agent_skills, admin-only read/update RLS; service role writes. NOT APPLIED: needs the owner's yes. Until then the tab shows every worker as not started.
 - Not built yet: the scheduled runners that do each worker's job and write agent_runs. Page refreshes every minute.
+
+### Sign-in recovery + agent tables (Dec 28)
+- Agent tables created live in Supabase on the owner's yes (agent_runs, agent_suggestions, agent_skills; RLS on; admin read/update policies). Verified: RLS true on all three, 1/2/2 policies. Nothing else changed.
+- Sign-in page: "Forgot password?" sends a Supabase reset link to the typed address (redirectTo = current site). After opening the link the app shows "Choose a new password" (supabase.auth.updateUser). Owner sets the password himself.
+- Blocker found: Supabase Auth Site URL is http://localhost:3000 and the Redirect URLs list is empty, so any reset email currently points to localhost. Needs the owner's yes to set Site URL to the Ops Hub address and/or add the preview address to Redirect URLs.
