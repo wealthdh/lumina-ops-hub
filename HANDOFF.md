@@ -26,7 +26,9 @@ Ops Hub, so the two command centers never mix. Layout and tab styling are unchan
   jobs `killed` (income and tasks kept; old statuses saved in `ops_jobs_swap_20261228`, RLS on) and
   added the six new jobs as `pending`. Verified after: 5 killed, 6 pending, 5 active. The live site
   shares this database, so its job list changed too. Rollback file alongside.
-  Still `active`: "Liquidity Sniper (MT5)" (retired in code since PR #3, not changed here).
+  Dec 29 (~00:25 UTC), on the owner's yes: "Liquidity Sniper (MT5)" also marked `killed` the same way
+  (old status saved in `ops_jobs_swap_20261228`, so the rollback restores it too). Now: 4 active +
+  6 pending = 10 shown jobs, 6 killed (hidden, history kept).
 
 ## Bugs, env vars, secrets
 - No new env vars. No secrets added. No spending, posting, betting or trading anywhere.
