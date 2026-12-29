@@ -58,7 +58,7 @@ export default async function handler(req, res) {
   const supabase = createClient(supabaseUrl, supabaseKey);
 
   try {
-    const { product_id } = req.body;
+    const { product_id } = req.body || {};
 
     if (!product_id) {
       return res.status(400).json({ error: 'product_id is required' });
@@ -75,6 +75,12 @@ export default async function handler(req, res) {
 
     if (prodErr || !product) {
       log('error', 'Product not found', { product_id, error: prodErr?.message });
+      return res.status(404).json({ error: 'Product not found' });
+    }
+
+    // Only listed (active) products can be bought; drafts must not be purchasable.
+    if (product.status !== 'active') {
+      log('warn', 'Checkout refused for non-active product', { product_id, status: product.status });
       return res.status(404).json({ error: 'Product not found' });
     }
 

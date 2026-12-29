@@ -12,7 +12,7 @@ export default function TwinEngine() {
     <div className="space-y-6">
       <div>
         <h1 className="text-lumina-text font-bold text-xl">Polymarket Markets</h1>
-        <p className="text-lumina-dim text-sm">Live top markets from Polymarket</p>
+        <p className="text-lumina-dim text-sm">Live top markets from Polymarket (read-only; prices are implied probabilities, no bets are placed here)</p>
       </div>
 
         {/* Polymarket panel */}
@@ -32,21 +32,19 @@ export default function TwinEngine() {
                 </a>
               </div>
             ) : markets.map((m) => {
-              const yes = m.outcomes.find((o) => o.name === 'Yes' || o.name === 'YES')
-              const no  = m.outcomes.find((o) => o.name === 'No'  || o.name === 'NO')
-              const volM = m.volume >= 1_000_000
-                ? `$${(m.volume / 1_000_000).toFixed(1)}M`
-                : m.volume >= 1_000
-                  ? `$${(m.volume / 1_000).toFixed(0)}K`
-                  : `$${m.volume.toFixed(0)}`
-              const liqM = m.liquidity >= 1_000_000
-                ? `$${(m.liquidity / 1_000_000).toFixed(1)}M`
-                : m.liquidity >= 1_000
-                  ? `$${(m.liquidity / 1_000).toFixed(0)}K`
-                  : `$${m.liquidity.toFixed(0)}`
+              // Binary markets are usually Yes/No; others (e.g. team names) use the first two outcomes.
+              const first  = m.outcomes.find((o) => o.name.toLowerCase() === 'yes') ?? m.outcomes[0]
+              const second = m.outcomes.find((o) => o.name.toLowerCase() === 'no')  ?? m.outcomes.find((o) => o !== first)
+              const fmtUsd = (n: number) => n >= 1_000_000
+                ? `$${(n / 1_000_000).toFixed(1)}M`
+                : n >= 1_000
+                  ? `$${(n / 1_000).toFixed(0)}K`
+                  : `$${n.toFixed(0)}`
+              const cents = (p?: number) => `${Math.round((p ?? 0) * 100)}¢`
+              const chg = first?.priceChange24h ?? 0
               return (
-                <a key={m.id}
-                  href={`https://polymarket.com/event/${m.conditionId}`}
+                <a key={m.id || m.question}
+                  href={m.url}
                   target="_blank" rel="noreferrer"
                   className="block p-3 bg-lumina-bg/60 rounded-lg hover:bg-lumina-bg transition-colors cursor-pointer">
                   <div className="flex items-start justify-between gap-2 mb-2">
@@ -57,23 +55,24 @@ export default function TwinEngine() {
                     <div className="flex-1 bg-lumina-border rounded-full h-2 overflow-hidden">
                       <div
                         className="h-full bg-lumina-success rounded-full transition-all"
-                        style={{ width: `${(yes?.price ?? 0) * 100}%` }}
+                        style={{ width: `${Math.min(100, Math.max(0, (first?.price ?? 0) * 100))}%` }}
                       />
                     </div>
                     <div className="flex gap-3 text-xs font-mono">
-                      <span className="text-lumina-success">YES {((yes?.price ?? 0) * 100).toFixed(0)}¢</span>
-                      <span className="text-lumina-danger">NO {((no?.price ?? 0) * 100).toFixed(0)}¢</span>
+                      {first  && <span className="text-lumina-success">{first.name.toUpperCase()} {cents(first.price)}</span>}
+                      {second && <span className="text-lumina-danger">{second.name.toUpperCase()} {cents(second.price)}</span>}
+                      {!first && <span className="text-lumina-dim">No prices</span>}
                     </div>
                   </div>
                   <div className="flex items-center gap-3 mt-1 text-xs text-lumina-dim">
-                    <span>Vol: {volM}</span>
-                    <span>Liq: {liqM}</span>
-                    {(yes?.priceChange24h !== 0 || no?.priceChange24h !== 0) && (
-                      <span className={yes?.priceChange24h && yes.priceChange24h > 0 ? 'text-lumina-success' : 'text-lumina-danger'}>
-                        {yes?.priceChange24h && yes.priceChange24h > 0 ? '+' : ''}{((yes?.priceChange24h ?? 0) * 100).toFixed(1)}%
+                    <span>Vol: {fmtUsd(m.volume)}</span>
+                    <span>Liq: {fmtUsd(m.liquidity)}</span>
+                    {chg !== 0 && (
+                      <span className={chg > 0 ? 'text-lumina-success' : 'text-lumina-danger'}>
+                        {chg > 0 ? '+' : ''}{(chg * 100).toFixed(1)}¢ 24h
                       </span>
                     )}
-                    <span className="badge-violet badge ml-auto">{m.category}</span>
+                    {m.category && <span className="badge-violet badge ml-auto">{m.category}</span>}
                   </div>
                 </a>
               )

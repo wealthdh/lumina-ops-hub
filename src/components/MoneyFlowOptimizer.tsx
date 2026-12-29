@@ -1,8 +1,8 @@
 /**
- * AI Money Flow Optimizer — PuLP nightly reallocation
- * Cross-job capital routing based on Kelly + PuLP LP solver
+ * Money Flow — shows rows from the allocation_rules table.
+ * No optimizer runs in this app; rows are whatever was saved in the table.
+ * Nothing here moves money.
  */
-import { useState } from 'react'
 import { DollarSign, RefreshCw, ArrowRight, TrendingUp } from 'lucide-react'
 import { useAllocations } from '../hooks/useSupabaseData'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts'
@@ -10,29 +10,12 @@ import clsx from 'clsx'
 
 const COLORS = ['#00f5d4', '#7c3aed', '#f5c400', '#00e676', '#ff9800', '#4a5568']
 
-// No seed data — only show real allocation_rules from Supabase
-const SEED_ALLOCATIONS: { jobId: string; jobName: string; currentAllocation: number; recommendedAllocation: number; expectedReturn: number; constraint: string }[] = []
-
 export default function MoneyFlowOptimizer() {
-  const [applied, setApplied] = useState(false)
-  const [running, setRunning] = useState(false)
-  // ── LIVE from allocation_rules Supabase table ─────────────────────────────
-  const { data: rawAllocations = [], isLoading } = useAllocations()
+  // ── Rows saved in the allocation_rules table ─────────────────────────────
+  const { data: allocations = [], isLoading, refetch, isFetching } = useAllocations()
 
-  // Use seed data when table is empty so UI is always functional
-  const allocations = rawAllocations.length > 0 ? rawAllocations : SEED_ALLOCATIONS
-  const isSeedData  = rawAllocations.length === 0 && !isLoading
-
-  const currentTotal     = allocations.reduce((s, a) => s + a.currentAllocation, 0)
-  const recommendedTotal = allocations.reduce((s, a) => s + a.recommendedAllocation, 0)
-
-  const currentPie    = allocations.map((a, i) => ({ name: a.jobName, value: a.currentAllocation,     color: COLORS[i] }))
-  const recommendedPie= allocations.map((a, i) => ({ name: a.jobName, value: a.recommendedAllocation, color: COLORS[i] }))
-
-  function runPulp() {
-    setRunning(true)
-    setTimeout(() => { setRunning(false) }, 1800)
-  }
+  const currentPie    = allocations.map((a, i) => ({ name: a.jobName, value: a.currentAllocation,     color: COLORS[i % COLORS.length] }))
+  const recommendedPie= allocations.map((a, i) => ({ name: a.jobName, value: a.recommendedAllocation, color: COLORS[i % COLORS.length] }))
 
   const movesNeeded = allocations.filter((a) => a.currentAllocation !== a.recommendedAllocation)
 
@@ -45,34 +28,47 @@ export default function MoneyFlowOptimizer() {
     )
   }
 
+  const header = (
+    <div className="flex items-center justify-between">
+      <div>
+        <h1 className="text-lumina-text font-bold text-xl">Money Flow</h1>
+        <p className="text-lumina-dim text-sm">
+          Allocation plan saved in the <code className="font-mono">allocation_rules</code> table. No optimizer runs here and nothing moves money.
+        </p>
+      </div>
+      <button
+        className="btn-ghost flex items-center gap-2 text-sm"
+        onClick={() => void refetch()}
+        disabled={isFetching}
+      >
+        <RefreshCw size={14} className={isFetching ? 'animate-spin' : ''} />
+        Reload
+      </button>
+    </div>
+  )
+
+  if (allocations.length === 0) {
+    return (
+      <div className="space-y-6">
+        {header}
+        <div className="card text-center text-lumina-dim py-8 text-sm">
+          No data yet. There are no rows in <code className="font-mono text-lumina-pulse">allocation_rules</code>,
+          and nothing in this app creates them.
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-6">
-      {isSeedData && (
-        <div className="card text-center text-lumina-dim py-3 text-xs">
-          No <code className="font-mono text-lumina-pulse">allocation_rules</code> rows yet — showing sample data.
-          Add rows via Supabase dashboard or run the PuLP optimizer to see live allocations.
-        </div>
-      )}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lumina-text font-bold text-xl">AI Money Flow Optimizer</h1>
-          <p className="text-lumina-dim text-sm">PuLP nightly capital reallocation - Kelly sizing - cross-job routing</p>
-        </div>
-        <button
-          className="btn-pulse flex items-center gap-2 text-sm"
-          onClick={runPulp}
-        >
-          <RefreshCw size={14} className={running ? 'animate-spin' : ''} />
-          {running ? 'Running PuLP...' : 'Recalculate'}
-        </button>
-      </div>
+      {header}
 
       {/* Split pie charts */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {[
           { title: 'Current Allocation', data: currentPie, label: 'Current' },
-          { title: 'PuLP Recommended',   data: recommendedPie, label: 'Recommended' },
-        ].map(({ title, data, label }) => (
+          { title: 'Recommended (saved)', data: recommendedPie, label: 'Recommended' },
+        ].map(({ title, data }) => (
           <div key={title} className="card-glow">
             <div className="section-header">{title}</div>
             <div className="h-52">
@@ -91,7 +87,7 @@ export default function MoneyFlowOptimizer() {
               </ResponsiveContainer>
             </div>
             <div className="space-y-1">
-              {data.map((d, i) => (
+              {data.map((d) => (
                 <div key={d.name} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2">
                     <div className="w-2 h-2 rounded-full" style={{ background: d.color }} />
@@ -110,19 +106,9 @@ export default function MoneyFlowOptimizer() {
         <div className="flex items-center justify-between mb-4">
           <div className="section-header mb-0">
             <TrendingUp size={14} />
-            Recommended Reallocation Moves
+            Suggested Changes (saved)
           </div>
-          <button
-            onClick={() => setApplied((a) => !a)}
-            className={clsx(
-              'text-sm px-4 py-2 rounded-lg border transition-colors',
-              applied
-                ? 'bg-lumina-success/20 text-lumina-success border-lumina-success/30'
-                : 'btn-pulse',
-            )}
-          >
-            {applied ? '✓ Applied' : 'Apply All'}
-          </button>
+          {/* "Apply All" used to flip to "✓ Applied" without doing anything. Removed. */}
         </div>
 
         {/* Bar chart comparison */}
@@ -175,26 +161,6 @@ export default function MoneyFlowOptimizer() {
         </div>
       </div>
 
-      {/* PuLP solver log */}
-      <div className="card-glow">
-        <div className="section-header">PuLP Solver Log (Last Run)</div>
-        <div className="font-mono text-xs text-lumina-dim space-y-1 bg-lumina-bg p-3 rounded-lg">
-          {[
-            'PuLP v2.8 - CBC solver',
-            'Objective: maximize(∑ allocation_i × expected_return_i)',
-            'Constraints: ∑ allocation_i = 100%, all ≥ 0%, max_30pct, kelly_cap',
-            'Status: Optimal - 0.003s',
-            'Objective value: 2.847 (weighted avg return)',
-            'Top move: AI UGC Factory +5% (marginal gain $2,100/mo)',
-            'Capped: Liquidity Sniper → Kelly max 20%',
-          ].map((line, i) => (
-            <div key={i}>
-              <span className="text-lumina-pulse">❯ </span>
-              {line}
-            </div>
-          ))}
-        </div>
-      </div>
     </div>
   )
 }

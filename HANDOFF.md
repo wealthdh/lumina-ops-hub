@@ -1,3 +1,47 @@
+# HANDOFF: Ops Hub job list swap, X Income overlap removed (PR #4 update, Dec 28, 2026)
+
+Branch: `fix/full-audit` (draft PR #4). Status: **not merged, not deployed. Database change RUN on Dec 28, 2026 at about 20:45 UTC on the owner's yes.**
+Owner's ask: take the five ideas that overlap his separate X Income command center out of the
+Ops Hub, so the two command centers never mix. Layout and tab styling are unchanged.
+
+## What changed
+- **The 10 jobs** (`src/lib/agentBlueprint.ts`, `BLUEPRINT`):
+  - Cut: AI Client Acquisition Funnel (#1), SEO Content Swarm (#3), AI UGC Factory (#4),
+    Vibe-Code Agency (#5), AI Consulting (#7). The retired MT5 slot (#8) is reused.
+  - Kept: #2 Cross-Market Arb, #6 Polymarket scanner, #9 Voice Hotline, #10 Crypto Arb.
+  - Added: #1 Edge Report, #3 Copy-Trader Signals (paper only), #4 Synergy Brain (vault research),
+    #5 News-to-Odds Alerts, #7 Funding-Rate Monitor, #8 Market Data Feed. All "planned"; none runs.
+  - `CHAINS` and `SETUP_STEPS` updated to match (outreach domain, Pexels/YouTube/Apollo no longer needed).
+- **Tab workers** (`TAB_AGENTS`): Lead Agent, Client Agent, Video Agent and Growth Agent removed.
+  Market Scanner now feeds the Edge Report; Edge Analyst became Signals Analyst (copy-trader signals,
+  paper only); Store Agent sells the Edge Report; Synergy Agent reads the Obsidian vault (read only).
+  New planned workers: Feed Keeper, News Watcher, Funding Watcher (tabs marked "(new)", not built).
+- **Menu** (`src/components/Sidebar.tsx`): Lead-to-Cash Funnel, UGC Swarm, Growth Dashboard and
+  Client Acquisition removed. Their components and routes stay in the code, unreachable from the
+  menu, so Codex can decide whether to delete them.
+- **Job grid** (`src/components/OpsHub.tsx`): jobs with status `killed` are hidden from the grid
+  with an "N retired hidden" note. Money totals still include every job.
+- **Database (run Dec 28 on the owner's yes, in the Supabase SQL editor):**
+  `supabase/migrations/20261228000100_ops_jobs_swap_x_income_overlap.sql` marked the five overlapping
+  jobs `killed` (income and tasks kept; old statuses saved in `ops_jobs_swap_20261228`, RLS on) and
+  added the six new jobs as `pending`. Verified after: 5 killed, 6 pending, 5 active. The live site
+  shares this database, so its job list changed too. Rollback file alongside.
+  Dec 29 (~00:25 UTC), on the owner's yes: "Liquidity Sniper (MT5)" also marked `killed` the same way
+  (old status saved in `ops_jobs_swap_20261228`, so the rollback restores it too). Now: 4 active +
+  6 pending = 10 shown jobs, 6 killed (hidden, history kept).
+
+## Bugs, env vars, secrets
+- No new env vars. No secrets added. No spending, posting, betting or trading anywhere.
+- Copy-trader, news and funding jobs are alerts or paper trades only; any real bet or trade is the owner's.
+
+## Tests
+- `tsc --noEmit`: pass. `vite build`: pass. `npm run test:security`: 64 of 64 pass.
+- Dependencies were installed in the build sandbox with `npm ci --ignore-scripts` to run these checks.
+
+## Deploy status / blockers
+- Preview only (Vercel builds this branch). Production untouched.
+- Blocked on: Codex review before merge.
+
 # HANDOFF: remove MT5 integration and stop paid Kling checks (PR #3)
 
 Branch: `chore/remove-mt5`, stacked on PR #2 (`fix/route-auth`), which is stacked on PR #1.
@@ -256,3 +300,46 @@ bridge requires a key). `vite build` passes.
 ## Deploy status / blockers
 Nothing merged or deployed to production. Remaining steps for the owner: the three settings,
 then the merge and the steps above. Further audit notes are kept in the owner's private handoff.
+
+## Full app audit (Dec 28, branch fix/full-audit, stacked on chore/remove-mt5 / PR #3)
+Not merged, not deployed. Production is still the April build, so the live site shows none of this.
+
+What changed (per tab):
+- Shell/Sidebar: Money Flow, Client Acquisition, Agent Fleet, AI Education Hub and Settings were blank or unreachable (routes lost in commit 7424fb6); routed again. "24/7 AUTO - ALL JOBS LIVE" claim removed.
+- Ops Hub dashboard: garbled stat cards (double-encoded UTF-8 in OpsHub.tsx) fixed; job cards say ACTIVE/PAUSED and "status is a label"; earnings come only from logged income (no seeded profit or projections); dead buttons removed; briefing uses local date; errors shown instead of silent failures.
+- Money Flow, Scenario Runner, Tax Shield Vault, Cash Out History: fake numbers and do-nothing buttons removed; real CSV export; table crash fixed.
+- Cash Out modal: confirmation added before bank and card payouts.
+- Lead-to-Cash Funnel: invoice send needs an explicit confirm naming amount and email (client and edge function); "Contacted" now writes existing columns; lead names HTML-escaped in proposal/contract pages.
+- Client Acquisition, Synergy Brain: invented stats and fake buttons removed or marked "not built".
+- Digital Asset Store: orders read through the admin route; confirms before store setup and checkout; plans without a Stripe price marked "NOT SET UP".
+- UGC Swarm / Growth Dashboard: mojibake repaired; inserts fixed (status/user_id); no placeholder video is ever saved or posted; every paid generation and public post asks first; browser auto-post off by default; server auto-post only when AUTO_POST_ENABLED="true"; open redirect in track-click closed; invented income claims removed from captions.
+- Polymarket Markets: Gamma API parsing fixed (prices showed 0¢). Poly Script Trader is read-only and honest. polymarket-trade edge function: admin sign-in, POLYMARKET_TRADING_ENABLED kill switch (off by default), exact confirm and max bet.
+- Agent Fleet, AI Education Hub, Settings: fake activity, fake "Connected" badges and hard-coded identity removed.
+
+Tests: `node --test tests/*.test.mjs` 64/64 pass (new: polymarket-trade guard, placeholder checks). No npm install was run here, so `tsc`/`vite build` were not run; the Vercel preview build is the build check. Syntax transpile of every changed TS file: 0 diagnostics.
+
+New env var names (set by the owner, values never in git): AUTO_POST_ENABLED, POLYMARKET_TRADING_ENABLED, POLYMARKET_MAX_BET_USDC, ADMIN_USER_IDS (also as a Supabase function secret), KLING_ACCESS_KEY / KLING_SECRET_KEY if paid video is kept. Remove VITE_KLING_API_KEY from Vercel if present (VITE_ values are public).
+
+Edge functions changed (deploy separately, owner's yes): polymarket-trade, generate-lead-package.
+
+Free / cheapest options for every paid piece: docs/FREE_ALTERNATIVES.md.
+
+Rollback: close the PR or revert the merge commits; no database changes in this branch.
+
+### Agents tab (Dec 28)
+- New sidebar tab "Agents" (src/components/AgentsTab.tsx, content in src/lib/agentBlueprint.ts): one card per money method with its planned agents, schedule, free tools, what it shows on the dashboard and what needs the owner's yes; Ops Director card; setup steps; switch-on order.
+- Every agent is labelled NOT RUNNING: nothing is scheduled yet. Job 8 (MT5) shows RETIRED.
+- Approval Inbox reads pending_actions rows with status 'pending' and lets the owner Approve or Reject (confirm dialog, admin-only under RLS). Approving only records the decision; no agent exists yet to act on it. Bets, trades and crypto moves are never queued.
+- No database, env or production change.
+
+### Agents tab, v2 (Dec 28, owner's call)
+- One worker agent per tab (15, in src/lib/agentBlueprint.ts TAB_AGENTS), plus Ops Director (monitor), Money Agent (bookkeeper: earned, cost, net per worker, real numbers only) and Research + Skills agent (daily ideas per worker from public sources, read-only on X; weekly skill update only where a tested change did better, with before/after and roll back).
+- Ops Director flags: stalled (no run within cadence), last run failed, not earning (money worker, 3+ runs, $0 in 7 days), costs more than it earns.
+- Skill files v1 for every agent: agents/skills/*.md. Live versions are meant to live in agent_skills (versioned, one active per agent).
+- Migration supabase/migrations/20261228000000_agent_runs.sql (+ rollback) creates agent_runs (with cost_usd), agent_suggestions, agent_skills, admin-only read/update RLS; service role writes. NOT APPLIED: needs the owner's yes. Until then the tab shows every worker as not started.
+- Not built yet: the scheduled runners that do each worker's job and write agent_runs. Page refreshes every minute.
+
+### Sign-in recovery + agent tables (Dec 28)
+- Agent tables created live in Supabase on the owner's yes (agent_runs, agent_suggestions, agent_skills; RLS on; admin read/update policies). Verified: RLS true on all three, 1/2/2 policies. Nothing else changed.
+- Sign-in page: "Forgot password?" sends a Supabase reset link to the typed address (redirectTo = current site). After opening the link the app shows "Choose a new password" (supabase.auth.updateUser). Owner sets the password himself.
+- Blocker found: Supabase Auth Site URL is http://localhost:3000 and the Redirect URLs list is empty, so any reset email currently points to localhost. Needs the owner's yes to set Site URL to the Ops Hub address and/or add the preview address to Redirect URLs.

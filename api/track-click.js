@@ -3,6 +3,21 @@
  */
 import { createClient } from '@supabase/supabase-js'
 
+// Only redirect to payment pages and this app. Any other target would make this public route an
+// open redirect that anyone could use to send people to a phishing page under the app's domain.
+const ALLOWED_REDIRECT_HOSTS = ['buy.stripe.com', 'checkout.stripe.com']
+function safeRedirectUrl(raw) {
+  try {
+    const u = new URL(String(raw))
+    if (u.protocol !== 'https:') return null
+    const appHost = (() => { try { return new URL(process.env.VITE_APP_URL || process.env.APP_URL || '').host } catch { return '' } })()
+    if (ALLOWED_REDIRECT_HOSTS.includes(u.host) || (appHost && u.host === appHost)) return u
+    return null
+  } catch {
+    return null
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -31,7 +46,7 @@ export default async function handler(req, res) {
     })
     if (error) {
       const { data: current } = await supabase.from('ugc_creatives').select('clicks').eq('id', creative_id).single()
-      await supabase.from('ugc_creatives').update({ clicks: (current?.clicks ?? 0) + 1, ctr: null }).eq('id', creative_id)
+      await supabase.from('ugc_creatives').update({ clicks: (current?.clicks ?? 0) + 1 }).eq('id', creative_id)
     }
 
     // FIX: PostgrestFilterBuilder has .then() but NOT .catch() — await directly, destructure error
@@ -45,16 +60,16 @@ export default async function handler(req, res) {
     if (insertError) console.warn('[track-click] click_events insert failed:', insertError.message)
 
     if (req.method === 'GET' && redirect_url) {
-      let finalUrl = decodeURIComponent(redirect_url)
-      if (creative_id && finalUrl.includes('buy.stripe.com')) {
-        try { const u = new URL(finalUrl); u.searchParams.set('client_reference_id', creative_id); finalUrl = u.toString() } catch (_) {}
-      }
-      return res.redirect(302, finalUrl)
+      // req.query is already decoded; decoding again broke URLs containing '%'.
+      const u = safeRedirectUrl(redirect_url)
+      if (!u) return res.status(400).json({ error: 'redirect_url not allowed' })
+      if (creative_id && u.host === 'buy.stripe.com') u.searchParams.set('client_reference_id', creative_id)
+      return res.redirect(302, u.toString())
     }
 
     return res.status(200).json({ ok: true, clicks: (data ?? 0) })
   } catch (err) {
     console.error('[track-click] error:', err?.message || err, err?.stack || '')
-    return res.status(500).json({ error: 'Internal server error', detail: err?.message })
+    return res.status(500).json({ error: 'Internal server error' })
   }
              }

@@ -130,7 +130,8 @@ export default async function handler(req, res) {
         .from('stripe_products')
         .select('*')
         .eq('product_name', product.name)
-        .single();
+        .limit(1)
+        .maybeSingle(); // .single() errored on duplicate rows and returned null → duplicates created
 
       if (existing) {
         log('info', 'Product already exists — skipping', { name: product.name });

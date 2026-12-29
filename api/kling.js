@@ -6,6 +6,8 @@
  * - Server-side concurrent request guard (max 2 active Kling tasks per invocation)
  * - Structured error logging for every failure path
  * - Video URL is ALWAYS public: downloads from Kling private GCS and re-uploads to Supabase Storage
+ * - No placeholder: if the re-upload fails, the creative is marked 'failed' (never 'ready' with
+ *   a stand-in video, which is how 153 placeholder videos were posted in April 2026)
  *
  * Endpoints (via query param ?action=...):
  *   POST ?action=text2video   — Create a text-to-video generation task
@@ -16,14 +18,6 @@ import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { requireAdmin } from './_lib/admin-auth.js';
 
-// ─── DEV MODE fallback (guaranteed public video) ────────────────────────────
-const DEV_MODE_VIDEOS = [
-  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
-  'https://www.w3schools.com/html/mov_bbb.mp4',
-  'https://www.w3schools.com/html/movie.mp4',
-  'https://filesamples.com/samples/video/mp4/sample_640x360.mp4',
-];
-const DEV_MODE_VIDEO = DEV_MODE_VIDEOS[Math.floor(Math.random() * DEV_MODE_VIDEOS.length)];
 
 // ─── JWT Generation ─────────────────────────────────────────────────────────
 function generateKlingJWT() {
@@ -167,25 +161,19 @@ function isBlockedUrl(url) {
   return BLOCKED_DOMAINS.some(d => url.includes(d));
 }
 
+// Returns a public Supabase Storage URL for the generated video, or null if it could not be
+// copied there. Never returns a placeholder.
 async function ensurePublicVideoUrl(videoUrl, creativeId) {
   if (!videoUrl) return null;
-  if (isBlockedUrl(videoUrl)) {
-    log('error', '[UGC] BLOCKED private URL — using DEV MODE', { blocked_url: videoUrl.substring(0, 80) });
-    return DEV_MODE_VIDEO;
-  }
-  const publicDomains = [
-    'interactive-examples.mdn.mozilla.net',
-    'www.w3schools.com',
-    'filesamples.com',
-    'supabase.co/storage',
-    'supabase.in/storage',
-  ];
+  const publicDomains = ['supabase.co/storage', 'supabase.in/storage'];
   if (publicDomains.some(d => videoUrl.includes(d))) return videoUrl;
 
+  // Kling's own URLs (often private Google Cloud Storage links) are downloaded server-side
+  // and re-uploaded; they are never saved as the creative's video.
   const publicUrl = await uploadToSupabaseStorage(videoUrl, creativeId);
   if (publicUrl && !isBlockedUrl(publicUrl)) return publicUrl;
-  log('warn', '[UGC] Upload failed — using DEV MODE fallback');
-  return DEV_MODE_VIDEO;
+  log('warn', '[UGC] Upload to storage failed — creative not marked ready');
+  return null;
 }
 
 // ─── Handler ────────────────────────────────────────────────────────────────
@@ -342,14 +330,26 @@ export default async function handler(req, res) {
 
       if (response.ok && data.data?.task_status === 'succeed' && rawVideoUrl) {
         const publicVideoUrl = await ensurePublicVideoUrl(rawVideoUrl, creativeId);
-        const provider = publicVideoUrl === DEV_MODE_VIDEO ? 'fallback' : 'kling';
+        const provider = 'kling';
 
         if (data.data?.task_result?.videos?.[0]) {
-          data.data.task_result.videos[0].url = publicVideoUrl;
+          // Empty url when the copy failed: the dashboard then marks the creative failed.
+          data.data.task_result.videos[0].url = publicVideoUrl || '';
           data.data.task_result.videos[0].original_private_url = rawVideoUrl;
         }
 
-        if (creativeId) {
+        if (!publicVideoUrl) {
+          if (creativeId) {
+            const sb = getSupabaseClient();
+            if (sb) {
+              sb.from('ugc_creatives')
+                .update({ status: 'failed', error_reason: `Kling video ${taskId} generated but could not be copied to storage; not posted` })
+                .eq('id', creativeId)
+                .then(() => log('warn', 'Creative marked failed (storage copy failed)', { creativeId }))
+                .catch(err => log('warn', 'Failed to update creative', { error: err.message }));
+            }
+          }
+        } else if (creativeId) {
           const sb = getSupabaseClient();
           if (sb) {
             sb.from('ugc_creatives')

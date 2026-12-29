@@ -7,25 +7,40 @@
  * - Monotization: auto-assigns Stripe product link per creative topic
  * - CTA injection: every caption gets a buy link appended
  * - Auto-retry: error creatives retry up to 3 times with delay
- * - Income placeholder: triggers a "log revenue" signal when creative is posted
+ * - No placeholder videos: if Kling does not return a real video the creative is marked
+ *   'failed' and nothing is posted (April 2026: 153 placeholder videos went out publicly).
  */
 import { supabase } from './supabase'
 import { authHeaders } from './authHeaders'
 
+// ─── Cost note shown in every confirm dialog that starts a paid generation ──
+// Rough figure only; the real price depends on the Kling plan, model, duration and mode.
+export const KLING_COST_NOTE =
+  'Uses paid Kling credits: roughly $0.15 to $1.40 per 5-second clip (kling-v2-master is at the high end; 10 s or Pro costs about double or more).'
+
 // ─── DEV MODE placeholder videos ───────────────────────────────────────────
+// Kept only so old placeholder rows can be recognised. They are never saved as a new video
+// and never posted (see isPlaceholderVideo).
 const DEV_MODE_VIDEOS = [
   'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4',
   'https://www.w3schools.com/html/mov_bbb.mp4',
   'https://www.w3schools.com/html/movie.mp4',
   'https://filesamples.com/samples/video/mp4/sample_640x360.mp4',
 ]
-const DEV_MODE_VIDEO_URL =
-  'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4'
 const DEV_MODE_THUMBNAIL =
   'https://upload.wikimedia.org/wikipedia/commons/thumb/4/47/PNG_transparency_demonstration_1.png/280px-PNG_transparency_demonstration_1.png'
 
 export function getDevModeVideoUrl(): string {
   return DEV_MODE_VIDEOS[Math.floor(Math.random() * DEV_MODE_VIDEOS.length)]
+}
+
+const PLACEHOLDER_HOSTS = ['interactive-examples.mdn.mozilla.net', 'w3schools.com', 'filesamples.com', 'placehold.co']
+
+/** True for a creative whose video is a placeholder (old DEV MODE rows). Such a creative must never be posted. */
+export function isPlaceholderVideo(c: { video_url?: string | null; api_provider?: string | null }): boolean {
+  if (c.api_provider === 'dev-mode' || c.api_provider === 'fallback') return true
+  const url = c.video_url || ''
+  return PLACEHOLDER_HOSTS.some(h => url.includes(h))
 }
 
 // ─── BLOCKED domains ────────────────────────────────────────────────────────
@@ -348,7 +363,7 @@ export async function generateAndSaveCreative(opts: {
   onPipelineStatus?: (status: PipelineStatus) => void
   onProgress?: (status: string) => void
 }): Promise<{ video_url: string; task_id: string; devMode: boolean }> {
-  let devMode = false
+  const devMode = false // placeholder fallback removed; kept in the return type for callers
 
   const setStatus = (step: PipelineStep, message: string, detail?: string, extra?: Partial<PipelineStatus>) => {
     ugcLog(message, detail ? { detail } : undefined)
@@ -416,19 +431,15 @@ export async function generateAndSaveCreative(opts: {
         throw klingErr
       }
 
-      // Non-rate-limit failure → use DEV MODE fallback
-      ugcLog('DEV MODE ACTIVATED', { error: errMsg })
-      devMode = true
-      videoUrl = getDevModeVideoUrl()
-      taskId = `dev-mode-${Date.now()}`
-      setStatus('generating', `DEV MODE: ${errMsg.slice(0, 60)} — using placeholder video`)
-      opts.onProgress?.('dev-mode')
+      // Non-rate-limit failure: no placeholder. The outer handler marks the creative 'failed'
+      // with the reason, so nothing without a real video can reach the post queue.
+      ugcLog('Kling failed — no video saved', { error: errMsg })
+      throw new Error(`No video generated: ${errMsg}`)
     }
 
     // ── STEP 4: Final URL guard ─────────────────────────────────────
-    if (isBlockedUrl(videoUrl)) {
-      videoUrl = DEV_MODE_VIDEO_URL
-      devMode = true
+    if (!videoUrl || isBlockedUrl(videoUrl)) {
+      throw new Error('No usable public video URL from Kling')
     }
 
     // ── STEP 5: Save to Supabase ────────────────────────────────────
@@ -439,7 +450,6 @@ export async function generateAndSaveCreative(opts: {
       .update({
         video_url: videoUrl,
         thumbnail_url: devMode ? DEV_MODE_THUMBNAIL : videoUrl.replace(/\.\w+$/, '_thumb.jpg'),
-        caption: opts.prompt,
         status: 'ready',
         platform_ready: true,
         api_provider: devMode ? 'dev-mode' : 'kling',

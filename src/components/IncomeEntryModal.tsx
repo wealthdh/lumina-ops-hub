@@ -32,6 +32,7 @@ export default function IncomeEntryModal({ job, onClose }: IncomeEntryModalProps
   const [description, setDescription] = useState('')
   const [earnedDate,  setEarnedDate]  = useState(new Date().toISOString().split('T')[0])
   const [done,        setDone]        = useState(false)
+  const [saveError,   setSaveError]   = useState('')
 
   const { mutateAsync: logIncome, isPending } = useLogIncome()
 
@@ -46,14 +47,21 @@ export default function IncomeEntryModal({ job, onClose }: IncomeEntryModalProps
     const amt = parseFloat(amount)
     if (!amt || amt <= 0) return
 
-    await logIncome({
-      jobId:       job.id,
-      amountUsd:   amt,
-      source,
-      sourceRef:   sourceRef.trim() || undefined,
-      description: description.trim() || `${SOURCE_OPTIONS.find(s => s.value === source)?.label} income — ${job.name}`,
-      earnedAt:    earnedDate,   // plain date string "YYYY-MM-DD" — entry_date is a DATE column
-    })
+    setSaveError('')
+    try {
+      await logIncome({
+        jobId:       job.id,
+        amountUsd:   amt,
+        source,
+        sourceRef:   sourceRef.trim() || undefined,
+        description: description.trim() || `${SOURCE_OPTIONS.find(s => s.value === source)?.label} income — ${job.name}`,
+        earnedAt:    earnedDate,   // plain date string "YYYY-MM-DD" — entry_date is a DATE column
+      })
+    } catch (e) {
+      // Previously an error was swallowed and the modal just sat there
+      setSaveError(e instanceof Error ? e.message : 'Could not save this entry')
+      return
+    }
     setDone(true)
     setTimeout(onClose, 1500)
   }, [amount, source, sourceRef, description, earnedDate, job, logIncome, onClose])
@@ -171,6 +179,12 @@ export default function IncomeEntryModal({ job, onClose }: IncomeEntryModalProps
               />
             </div>
 
+            {saveError && (
+              <div className="text-xs text-lumina-danger bg-lumina-danger/10 border border-lumina-danger/30 rounded-lg p-2.5">
+                Not saved: {saveError}
+              </div>
+            )}
+
             {/* Submit */}
             <button
               onClick={() => void handleSubmit()}
@@ -185,7 +199,7 @@ export default function IncomeEntryModal({ job, onClose }: IncomeEntryModalProps
             </button>
 
             <p className="text-[10px] text-lumina-muted text-center">
-              This updates your live dashboard immediately. Stripe payments auto-log via webhook.
+              Only log money you actually received. It is added to your cash-out balance.
             </p>
           </div>
         )}

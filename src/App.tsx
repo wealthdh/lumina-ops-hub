@@ -16,6 +16,13 @@ type Tab =
   | 'transactions'
   | 'poly-script'
   | 'tax-optimizer'
+  | 'growth'
+  | 'money-flow'
+  | 'customer-acquisition'
+  | 'agent-orchestrator'
+  | 'education'
+  | 'settings'
+  | 'agents'
 
 function AppInner() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard')

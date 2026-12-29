@@ -1,6 +1,10 @@
 /**
  * Viral Engine Module
  * Generates viral-optimized hooks, CTAs, and captions for social media content
+ *
+ * These captions are posted publicly next to a buy link, so hooks must not invent results
+ * (made-up earnings, customer counts, years of experience) or fake deadlines/scarcity.
+ * Those templates were replaced in Dec 2026.
  */
 
 // Types
@@ -59,39 +63,39 @@ const hookTemplates = {
     "This {title} mindset shift changes everything",
   ],
   authority: [
-    "I made ${amount} with {title} (here's how)",
-    "I've been {title} for 5 years - here's what I learned",
-    "My {title} system generated $X in 90 days",
-    "I tested 50 {title} strategies, ranked them",
+    "How I set up {title} (here's how)",
+    "What I've learned from {title} so far",
+    "My {title} system, explained step by step",
+    "I tested different {title} strategies, ranked them",
     "As someone who automated {title}, here's my advice",
-    "I scaled {title} to 6 figures, ask me anything",
-    "After 1000+ hours of {title}, I discovered this",
+    "Ask me anything about {title}",
+    "After a lot of hours on {title}, I discovered this",
     "My proven {title} framework that works",
-    "I've helped 1000+ people with {title}",
+    "What I'd tell anyone starting {title}",
     "The {title} method I've perfected over years",
     "I documented my entire {title} journey",
-    "My {title} results speak for themselves",
+    "Here's what {title} looks like in practice",
     "Here's exactly how I do {title}",
-    "I've cracked the code on {title}}",
+    "What finally clicked for me with {title}",
     "My {title} playbook (battle-tested)",
     "I share everything about {title} with my community",
     "Years of {title} experience in one post",
     "My {title} system is now automated",
-    "I teach {title} to thousands monthly",
+    "How I'd explain {title} to a beginner",
     "Here's my {title} roadmap that actually works",
   ],
   urgency: [
     "This {title} opportunity won't last long 🚨",
-    "Only {title} spots left for this week",
-    "The {title} doors close tonight at midnight",
-    "Last chance for {title} early access",
-    "This {title} deal expires in 48 hours",
-    "{title} pricing increases tomorrow 📈",
+    "{title}: what to know this week",
+    "{title} in under a minute",
+    "A quick look at {title}",
+    "Why {title} is worth a look now",
+    "{title} is picking up 📈",
     "The {title} window closes Friday (don't miss it)",
-    "Spots filling up fast for {title} beta",
+    "{title}: a quick walkthrough",
     "This {title} strategy is time-sensitive",
     "The {title} method works better NOW",
-    "Limited {title} access - join before it's gone",
+    "{title}, the short version",
     "The {title} opportunity is closing down",
     "{title} is trending hard RIGHT NOW",
     "Catch this {title} wave while you can",

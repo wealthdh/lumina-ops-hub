@@ -26,6 +26,16 @@ function getSupabase() {
   return createClient(url, key)
 }
 
+// ─── Placeholder guard ──────────────────────────────────────────────────────
+// In April 2026, 153 placeholder videos were posted publicly. This route refuses to post any
+// creative whose video is a placeholder (old DEV MODE rows), whoever calls it.
+const PLACEHOLDER_HOSTS = ['interactive-examples.mdn.mozilla.net', 'w3schools.com', 'filesamples.com', 'placehold.co']
+function isPlaceholderCreative(c) {
+  if (!c?.video_url) return true
+  if (c.api_provider === 'dev-mode' || c.api_provider === 'fallback') return true
+  return PLACEHOLDER_HOSTS.some(h => String(c.video_url).includes(h))
+}
+
 // ─── Platform Distributors ──────────────────────────────────────────────────
 // Each returns { success, post_url?, error? }
 const DISTRIBUTORS = {
@@ -197,9 +207,9 @@ const DISTRIBUTORS = {
       'Nobody is talking about this:',
       'I tested this so you don\'t have to:',
       'This is how I\'m doing it:',
-      'Quietly making money with this:',
+      'What I\'m building right now:',
       'The system I wish I had earlier:',
-      'Real results, not theory:',
+      'Worth a look:',
       'Most people sleep on this:',
     ]
     const variantIndex = parseInt(creative.id.replace(/-/g, '').slice(0, 4), 16) % CAPTION_VARIATIONS.length
@@ -446,6 +456,9 @@ export default async function handler(req, res) {
       if (!creative.video_url) {
         return res.status(400).json({ error: 'Creative has no video_url — generate first' })
       }
+      if (isPlaceholderCreative(creative)) {
+        return res.status(400).json({ error: 'Creative uses a placeholder video — not posted' })
+      }
 
       // Fetch all platform connections
       const { data: connections } = await supabase
@@ -474,15 +487,18 @@ export default async function handler(req, res) {
         results.push({ platform: platformName, ...result })
       }
 
-      // Update creative status — only 'distributed' if at least one succeeded
-      const newStatus = distributedTo.length > 0 ? 'live' : creative.status
-      await supabase
-        .from('ugc_creatives')
-        .update({
-          distributed_to: distributedTo,
-          status: newStatus,
-        })
-        .eq('id', creative.id)
+      // Update creative status only if at least one platform succeeded. 'posted' (not 'live',
+      // which the database status check rejects).
+      if (distributedTo.length > 0) {
+        await supabase
+          .from('ugc_creatives')
+          .update({
+            distributed_to: distributedTo,
+            status: 'posted',
+            posted_at: new Date().toISOString(),
+          })
+          .eq('id', creative.id)
+      }
 
       dlog('info', 'Distribution complete', {
         creative_id: creative.id,
@@ -514,6 +530,9 @@ export default async function handler(req, res) {
         .single()
       if (!creative?.video_url) {
         return res.status(400).json({ error: 'Creative not found or has no video' })
+      }
+      if (isPlaceholderCreative(creative)) {
+        return res.status(400).json({ error: 'Creative uses a placeholder video — not posted' })
       }
 
       const { data: connections } = await supabase

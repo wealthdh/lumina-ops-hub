@@ -2,8 +2,13 @@
  * /api/process-queue
  *
  * Server-side queue processor — runs as a Vercel cron every 15 minutes.
- * Picks the next `queued` ugc_creative, generates the video via Kling,
- * marks it `posted`, and logs the distribution attempt. With no real video it posts nothing.
+ * Picks the next `queued` ugc_creative and generates the video via Kling (paid). With no real
+ * video it posts nothing.
+ *
+ * Posting is OFF unless the server env var AUTO_POST_ENABLED is exactly "true": by default the
+ * finished creative is set to 'ready_to_post' and waits for a person to press "Post to X" in
+ * the dashboard. A creative is marked 'posted' only if at least one platform accepted it.
+ * The job also stops unless the auto_runner_config row exists and its kill switch is off.
  *
  * This makes the pipeline entirely server-driven — no browser tab required.
  *
@@ -41,7 +46,9 @@ export default async function handler(req, res) {
 
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL
   const supabaseKey = process.env.SUPABASE_SERVICE_KEY
-  const klingApiKey = process.env.VITE_KLING_API_KEY || process.env.KLING_API_KEY
+  // Server-only key ("accessKey:secretKey"). VITE_* variables are built into the public browser
+  // bundle, so a VITE_KLING_API_KEY must not hold a secret and is no longer read here.
+  const klingApiKey = process.env.KLING_API_KEY
   const appUrl = process.env.VITE_APP_URL || process.env.APP_URL || 'https://lumina-ops-hub.vercel.app'
 
   if (!supabaseUrl || !supabaseKey) {
@@ -52,11 +59,17 @@ export default async function handler(req, res) {
   const supabase = createClient(supabaseUrl, supabaseKey)
 
   // ── 1. Check kill switch ─────────────────────────────────────────────────
-  const { data: config } = await supabase
+  const { data: config, error: configErr } = await supabase
     .from('auto_runner_config')
     .select('kill_switch_active, daily_generation_goal')
     .limit(1)
     .maybeSingle()
+
+  // Fail closed: if the settings row cannot be read, do not spend money or post.
+  if (configErr || !config) {
+    log('warn', 'auto_runner_config unreadable or missing — skipping queue processing')
+    return res.status(200).json({ skipped: true, reason: 'no_config' })
+  }
 
   if (config?.kill_switch_active) {
     log('warn', 'Kill switch active — skipping queue processing')
@@ -201,7 +214,17 @@ export default async function handler(req, res) {
 
   log('info', `Creative ${queued.id} → ready`)
 
-  // ── 7. Attempt distribution (non-blocking — advance to posted regardless) ─
+  // ── 7. Posting is public: only when the owner turned it on for the server ──
+  if (process.env.AUTO_POST_ENABLED !== 'true') {
+    await supabase
+      .from('ugc_creatives')
+      .update({ status: 'ready_to_post' })
+      .eq('id', queued.id)
+    log('info', `Creative ${queued.id} → ready_to_post (AUTO_POST_ENABLED is not "true"; not posted)`)
+    return res.status(200).json({ success: true, creative_id: queued.id, posted: false, reason: 'auto_post_disabled' })
+  }
+
+  // ── 7b. Attempt distribution ───────────────────────────────────────────────
   let distributionResult = null
   try {
     const distRes = await fetchWithTimeout(
@@ -217,13 +240,23 @@ export default async function handler(req, res) {
       distributionResult = await distRes.json()
       log('info', `Distribution complete`, { successful: distributionResult.successful, total: distributionResult.total })
     } else {
-      log('warn', `Distribution API ${distRes.status} — marking posted anyway`)
+      log('warn', `Distribution API ${distRes.status}`)
     }
   } catch (distErr) {
-    log('warn', `Distribution error: ${distErr.message} — marking posted anyway`)
+    log('warn', `Distribution error: ${distErr.message}`)
   }
 
-  // ── 8. Mark posted (pipeline always advances) ────────────────────────────
+  // Nothing was accepted by any platform: record it honestly instead of claiming 'posted'.
+  if (!distributionResult || !(distributionResult.successful > 0)) {
+    await supabase
+      .from('ugc_creatives')
+      .update({ status: 'failed_post', error_reason: 'No platform accepted the post' })
+      .eq('id', queued.id)
+    log('warn', `Creative ${queued.id} → failed_post (no platform accepted it)`)
+    return res.status(200).json({ success: false, creative_id: queued.id, posted: false, distribution: distributionResult })
+  }
+
+  // ── 8. Mark posted (at least one platform accepted it) ─────────────────────
   const { error: postErr } = await supabase
     .from('ugc_creatives')
     .update({ status: 'posted', posted_at: new Date().toISOString() })

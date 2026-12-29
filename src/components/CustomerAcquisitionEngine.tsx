@@ -44,7 +44,7 @@ interface ContentMetric {
   color: string;
 }
 
-// Clients — populated from Supabase leads table only. No fake data.
+// Clients — this board is not connected to any table yet, so it is empty. No fake data.
 const mockClients: Client[] = [];
 
 const mockNiches: string[] = [];
@@ -52,7 +52,7 @@ const mockNiches: string[] = [];
 const mockCompetitors: CompetitorData[] = [];
 
 const mockAudience = {
-  ageRange: 'Configure API keys to enable AI research',
+  ageRange: 'Not available — no research service is connected',
   interests: [] as string[],
   income: 'Waiting for research...',
   platform: 'Waiting for research...',
@@ -182,14 +182,16 @@ const NicheResearchPanel: React.FC<{ niche: string; setNiche: (n: string) => voi
         {/* AI Research Button */}
         <button
           onClick={handleResearch}
-          disabled={!niche || isResearching || researchComplete}
+          // No research backend exists: the old handler only waited 2.5s and then
+          // claimed "Research Complete" with empty results. Keep it off until one is built.
+          disabled
           className={clsx(
             'w-full py-3 rounded-lg font-semibold flex items-center justify-center gap-2 transition-all',
             isResearching || researchComplete
               ? 'bg-lumina-surface text-lumina-muted cursor-not-allowed'
               : 'bg-lumina-surface text-lumina-muted cursor-not-allowed'
           )}
-          title="Configure API keys to enable AI research"
+          title="Not built yet — no research service is connected"
         >
           {isResearching && (
             <>
@@ -200,7 +202,7 @@ const NicheResearchPanel: React.FC<{ niche: string; setNiche: (n: string) => voi
           {!isResearching && !researchComplete && (
             <>
               <Search className="w-5 h-5" />
-              Configure API Keys to Enable AI Research
+              AI Research — not built yet
             </>
           )}
           {researchComplete && (
@@ -323,25 +325,25 @@ const ContentFactory: React.FC = () => {
   const contentMetrics: ContentMetric[] = [
     {
       label: 'Total Ads Created',
-      value: '342',
+      value: '—',
       icon: <BarChart3 className="w-5 h-5" />,
       color: 'text-lumina-pulse',
     },
     {
       label: 'Avg CTR',
-      value: '4.2%',
+      value: '—',
       icon: <TrendingUp className="w-5 h-5" />,
       color: 'text-lumina-success',
     },
     {
       label: 'Avg ROAS',
-      value: '3.8x',
+      value: '—',
       icon: <DollarSign className="w-5 h-5" />,
       color: 'text-lumina-gold',
     },
     {
       label: 'Revenue This Month',
-      value: '$47.2K',
+      value: '—',
       icon: <TrendingUp className="w-5 h-5" />,
       color: 'text-lumina-success',
     },
@@ -353,6 +355,9 @@ const ContentFactory: React.FC = () => {
         <Lightbulb className="w-5 h-5 text-lumina-gold" />
         Content Factory
       </h2>
+      <p className="text-xs text-lumina-muted -mt-4 mb-6">
+        No ad account or content generator is connected, so there is no data here yet.
+      </p>
 
       {/* Metrics Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
@@ -375,17 +380,13 @@ const ContentFactory: React.FC = () => {
             <Calendar className="w-4 h-4" />
             30-Day Content Calendar
           </h3>
+          {/* Previously showed a "Generating…" toast and did nothing. */}
           <button
-            className="btn-pulse px-4 py-2 text-sm"
-            onClick={() => {
-              const toast = document.createElement('div')
-              toast.className = 'fixed bottom-4 right-4 bg-lumina-pulse/20 border border-lumina-pulse/50 rounded-lg px-4 py-3 text-lumina-pulse text-sm flex items-center gap-2 animate-pulse-slow z-50'
-              toast.textContent = 'Generating 30-day content pack...'
-              document.body.appendChild(toast)
-              setTimeout(() => toast.remove(), 4000)
-            }}
+            className="px-4 py-2 text-sm rounded-lg bg-lumina-surface text-lumina-muted cursor-not-allowed"
+            disabled
+            title="Not built yet — no content generator is connected"
           >
-            Generate 30-Day Pack
+            Generate 30-Day Pack (not built)
           </button>
         </div>
 
@@ -394,9 +395,10 @@ const ContentFactory: React.FC = () => {
           <div className="grid grid-cols-7 gap-2">
             {Array.from({ length: 30 }, (_, i) => {
               const day = i + 1;
-              const hasContent = [3, 5, 7, 9, 11, 14, 16, 18, 21, 23, 25, 27, 29].includes(day);
-              const isScheduled = [7, 14, 21, 28].includes(day);
-              const isRunning = [7, 14, 21, 28].includes(day);
+              // No content is scheduled anywhere; these used to be hard-coded sample days.
+              const hasContent = false;
+              const isScheduled = false;
+              const isRunning = false;
 
               return (
                 <div
@@ -464,7 +466,7 @@ const RevenueDashboard: React.FC = () => {
     },
     {
       label: 'Avg Revenue Per Client',
-      value: `$${avgRevenuePerClient / 1000}K`,
+      value: `$${(avgRevenuePerClient / 1000).toFixed(1)}K`,
       icon: <TrendingUp className="w-5 h-5" />,
       color: 'text-lumina-gold',
     },
@@ -592,7 +594,10 @@ const RevenueDashboard: React.FC = () => {
 const AIAutomationStatus: React.FC = () => {
   const hoursPerWeekTraditional = 8;
   const hoursPerWeekWithAI = 1;
-  const hoursSaved = (hoursPerWeekTraditional - hoursPerWeekWithAI) * 6; // 6 clients
+  const aiClients = mockClients.length; // was hard-coded to 6
+  const hoursSaved = (hoursPerWeekTraditional - hoursPerWeekWithAI) * aiClients;
+  const stepsDone = mockAutomationPipeline.filter((s) => s.completed).length;
+  const automationRate = Math.round((stepsDone / mockAutomationPipeline.length) * 100);
 
   return (
     <div className="bg-lumina-card border border-lumina-border rounded-lg p-6">
@@ -651,14 +656,14 @@ const AIAutomationStatus: React.FC = () => {
         <div className="flex items-center gap-4">
           <Clock className="w-12 h-12 text-lumina-gold flex-shrink-0" />
           <div>
-            <p className="text-sm text-lumina-muted mb-1">Time Saved This Week</p>
+            <p className="text-sm text-lumina-muted mb-1">Estimated Time Saved This Week</p>
             <p className="text-3xl font-bold text-lumina-text">
               {hoursSaved}
               <span className="text-xl ml-2 text-lumina-gold">hours</span>
             </p>
             <p className="text-xs text-lumina-muted mt-2">
-              With AI automation, you save {hoursPerWeekTraditional - hoursPerWeekWithAI} hours
-              per client per week
+              Planning estimate: {hoursPerWeekTraditional - hoursPerWeekWithAI} hours per client per week,
+              once automation exists. Nothing is automated yet.
             </p>
           </div>
         </div>
@@ -674,11 +679,11 @@ const AIAutomationStatus: React.FC = () => {
           <p className="text-xs text-lumina-muted">Steps Completed</p>
         </div>
         <div className="bg-lumina-bg border border-lumina-border rounded-lg p-4 text-center">
-          <p className="text-2xl font-bold text-lumina-success mb-1">83%</p>
+          <p className="text-2xl font-bold text-lumina-success mb-1">{automationRate}%</p>
           <p className="text-xs text-lumina-muted">Automation Rate</p>
         </div>
         <div className="bg-lumina-bg border border-lumina-border rounded-lg p-4 text-center">
-          <p className="text-2xl font-bold text-lumina-gold mb-1">6</p>
+          <p className="text-2xl font-bold text-lumina-gold mb-1">{aiClients}</p>
           <p className="text-xs text-lumina-muted">AI-Powered Clients</p>
         </div>
       </div>
@@ -706,7 +711,7 @@ export const CustomerAcquisitionEngine: React.FC = () => {
         </h1>
         <p className="text-lumina-muted flex items-center gap-2">
           <ArrowUpRight className="w-4 h-4 text-lumina-success" />
-          AI-powered social media agency - Manage 5-10 clients instead of 2-3
+          Planning board for a social media agency offer — not connected to data, nothing here runs automatically yet
         </p>
       </div>
 
@@ -729,10 +734,10 @@ export const CustomerAcquisitionEngine: React.FC = () => {
               <Briefcase className="w-12 h-12 text-lumina-muted mx-auto mb-4" />
               <h3 className="text-xl font-bold text-lumina-text mb-2">No Clients Added Yet</h3>
               <p className="text-lumina-muted mb-4">
-                Add clients to the leads table in Supabase to start managing your customer acquisition pipeline.
+                This board is not connected to any table yet. Leads you add in the Lead-to-Cash Funnel tab do not appear here.
               </p>
               <p className="text-sm text-lumina-dim">
-                Clients will appear here as you add them and move them through the sales funnel stages.
+                Track real prospects in the Lead-to-Cash Funnel tab for now.
               </p>
             </div>
           ) : (
